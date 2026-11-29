@@ -915,6 +915,10 @@ static System::String^ RMH_ThermalViewer_GetDataLoggingTempFolder() {
 
 }
 
+// The data of a session that was answered No is kept in the graph cache. When Save Log File saves that data to a file of the user, the graph keeps following the cache file
+// (so nothing is read again and the markers and cursors stay), but the data is saved: GlobalVariables::DataLoggingSavedCacheFilePath / ...CopyPath remember which cache file
+// was saved and where (managed handles cannot be global variables in C++/CLI, so they are members of GlobalVariables).
+
 static System::String^ RMH_ThermalViewer_GetDataLoggingGraphCacheFolder() {
 
 	// Returns the folder where the data of a data logging session is kept when the user answered "No" to the question to save the session. The graph of the
@@ -925,6 +929,9 @@ static System::String^ RMH_ThermalViewer_GetDataLoggingGraphCacheFolder() {
 }
 
 static void RMH_ThermalViewer_ClearDataLoggingGraphCache() {
+
+	GlobalVariables::DataLoggingSavedCacheFilePath = nullptr;
+	GlobalVariables::DataLoggingSavedCacheCopyPath = nullptr;
 
 	try {
 
@@ -1032,7 +1039,9 @@ void RMH_ThermalViewer_StartDataLogging(bool AskUserAboutSampleLimit) {
 
 			if (ShownLogFile != nullptr && ShownLogFile->Length > 0) {
 
-				bool NotSaved = RMH_ThermalViewer_FileIsInDataLoggingGraphCache(ShownLogFile);
+				// The data of a session that was answered No counts as saved when Save Log File saved it to a file afterwards (the graph still follows the cache file)
+				bool NotSaved = RMH_ThermalViewer_GraphCacheFileIsNotSaved(ShownLogFile);
+				System::String^ SavedCopy = RMH_ThermalViewer_GetSavedCopyOfGraphCacheFile(ShownLogFile);
 
 				// A log file that is saved, but the graph was changed after that (markers, cursors, title, notes): ask whether to save the changes first. This question replaces the
 				// "Are you sure" question below (Yes = save and start, No = start without saving, Cancel = do not start).
@@ -1080,7 +1089,7 @@ void RMH_ThermalViewer_StartDataLogging(bool AskUserAboutSampleLimit) {
 
 				}
 
-				System::String^ Question = "The graph already shows a logged session:\n" + System::IO::Path::GetFileName(ShownLogFile) + "\n\n";
+				System::String^ Question = "The graph already shows a logged session:\n" + System::IO::Path::GetFileName((SavedCopy != nullptr) ? SavedCopy : ShownLogFile) + "\n\n";
 
 				if (NotSaved == true) { Question += "It is not saved. Starting a new data logging session replaces it in the graph and its data is lost (use Save Log File first to keep it).\n\n"; }
 				else { Question += "Starting a new session removes it from the graph and shows the new session instead. The file stays on your computer unchanged, and you can open it again with Open Log File.\n\n"; }
@@ -1612,6 +1621,45 @@ static void RMH_ThermalViewer_AskToSaveDataLoggingSession() {
 		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Data Logging Session Was Not Saved (The Graph Keeps The Data For An IRCAM Session).", _StatusMessageType_Normal);
 
 	}
+
+}
+
+bool RMH_ThermalViewer_GraphCacheFileIsNotSaved(System::String^ FilePath) {
+
+	// True when the file is the data of a data logging session that was answered No and that was not saved with Save Log File afterwards. When it was saved and the saved
+	// file is still there, the data is not lost when the graph shows another log file, so nothing has to be asked.
+	if (RMH_ThermalViewer_FileIsInDataLoggingGraphCache(FilePath) == false) { return false; }
+
+	return (RMH_ThermalViewer_GetSavedCopyOfGraphCacheFile(FilePath) == nullptr);
+
+}
+
+void RMH_ThermalViewer_MarkGraphCacheFileSaved(System::String^ CacheFilePath, System::String^ SavedFilePath) {
+
+	// Called by Save Log File after it saved the data of the cache file to SavedFilePath
+	if (CacheFilePath == nullptr || SavedFilePath == nullptr || RMH_ThermalViewer_FileIsInDataLoggingGraphCache(CacheFilePath) == false) { return; }
+
+	GlobalVariables::DataLoggingSavedCacheFilePath = CacheFilePath;
+	GlobalVariables::DataLoggingSavedCacheCopyPath = SavedFilePath;
+
+}
+
+System::String^ RMH_ThermalViewer_GetSavedCopyOfGraphCacheFile(System::String^ CacheFilePath) {
+
+	// The file that Save Log File saved the data of this cache file to, nullptr when it was not saved (or the saved file is not there any more)
+	if (CacheFilePath == nullptr || GlobalVariables::DataLoggingSavedCacheFilePath == nullptr || GlobalVariables::DataLoggingSavedCacheCopyPath == nullptr) { return nullptr; }
+
+	try {
+
+		if (System::IO::Path::GetFullPath(CacheFilePath)->Equals(System::IO::Path::GetFullPath(GlobalVariables::DataLoggingSavedCacheFilePath), System::StringComparison::OrdinalIgnoreCase) == false) { return nullptr; }
+		if (System::IO::File::Exists(GlobalVariables::DataLoggingSavedCacheCopyPath) == false) { return nullptr; }
+
+		return GlobalVariables::DataLoggingSavedCacheCopyPath;
+
+	}
+	catch (System::Exception^) {}
+
+	return nullptr;
 
 }
 

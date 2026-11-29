@@ -322,6 +322,8 @@ namespace IRCAMThermalViewer {
 			this->SessionStateHasMarkers = false;
 			this->FileStateMarkers = gcnew System::Collections::Generic::List<GraphMarker^>();
 			this->FileStateHidden = gcnew System::Collections::Generic::List<int>();
+			this->ShowNotesWhenFileRead = false;
+			this->ShowNotesWhenFileReadPath = nullptr;
 			this->SessionStateHidden = gcnew System::Collections::Generic::List<int>();
 			this->SessionStateHasHidden = false;
 			this->ClearFileState();
@@ -785,6 +787,15 @@ namespace IRCAMThermalViewer {
 				if (this->ShowTitleCheckBox->Checked != this->FileStateShowTitle) { this->ShowTitleCheckBox->Checked = this->FileStateShowTitle; }
 				else if (GraphTitle != nullptr) { GraphTitle->Visible = this->FileStateShowTitle; }
 			}
+			else if (this->FileStateHasTitle == true && this->FileStateTitle->Trim()->Length > 0 && this->ShowTitleCheckBox->Checked == false) {
+
+				// A file with a title but without the show / hide line (a file that was edited by hand): the title is shown
+				this->ShowTitleCheckBox->Checked = true;
+
+			}
+
+			// The title shows (or not) as the check box says, also when the check box did not change (the title text was set above), and the plot area is made again for it
+			this->UpdateGraphTitleVisibility();
 
 			if (this->FileStateHasNotes == true) { this->GraphNotes = this->FileStateNotes; }
 
@@ -1140,6 +1151,10 @@ namespace IRCAMThermalViewer {
 
 				}
 
+				// The data of a session that was answered No is only in the graph cache. It is saved now: the graph keeps following the cache file (nothing is read again, the
+				// markers and cursors stay), but Open Log File and Start Logging must not say that the data is not saved.
+				if (SameFile == false) { RMH_ThermalViewer_MarkGraphCacheFileSaved(SourcePath, TargetPath); }
+
 				// A file that holds the graph state (markers, cursors, title, notes) saves the changes of the graph
 				if (WithGraphState == true) { this->MarkGraphStateSaved(); }
 
@@ -1182,7 +1197,7 @@ namespace IRCAMThermalViewer {
 			// The data of a data logging session that was not saved (answer No) is only in the graph cache: the graph is going to be replaced
 			System::String^ CurrentPath = this->GetSessionLogFilePath();
 
-			if (CurrentPath != nullptr && RMH_ThermalViewer_FileIsInDataLoggingGraphCache(CurrentPath) == true) {
+			if (CurrentPath != nullptr && RMH_ThermalViewer_GraphCacheFileIsNotSaved(CurrentPath) == true) {
 
 				System::Windows::Forms::DialogResult Answer = System::Windows::Forms::MessageBox::Show(this,
 					"The data of the last data logging session is not saved. It is lost when another log file is opened.\n\nDo you want to save it first?",
@@ -1235,6 +1250,10 @@ namespace IRCAMThermalViewer {
 			System::Windows::Forms::DataVisualization::Charting::Title^ OpenedGraphTitle = this->LogChart->Titles->FindByName("GraphTitle");
 			if (OpenedGraphTitle != nullptr) { OpenedGraphTitle->Text = "Title"; }
 			this->GraphNotes = "";
+
+			// When the file has been read and it has notes, the Graph Notes window opens (see ApplyFileState)
+			this->ShowNotesWhenFileRead = true;
+			this->ShowNotesWhenFileReadPath = Info->FullPath;
 
 			this->OpenRecoveredSession(Info->FullPath, Info->Delimiter);
 			this->RefreshLogView();
@@ -1485,6 +1504,8 @@ namespace IRCAMThermalViewer {
 		// Zoom of an opened session file (elapsed seconds of the time axis, temperature values of the temperature axis), set when the log file has been read
 		// Markers, cursors and zoom that a log file has in its "#graph." lines (written by Save Log File), set when the file has been read
 		bool FileStatePending;
+		bool ShowNotesWhenFileRead;                  // True after Open Log File: when the file has been read and it has notes, the Graph Notes window is opened (not for a file that is read again after a save)
+		System::String^ ShowNotesWhenFileReadPath;   // The file that Open Log File opened (the window only opens for that file)
 		bool FileStateHasTitle;
 		System::String^ FileStateTitle;
 		bool FileStateHasShowTitle;
@@ -3692,6 +3713,29 @@ namespace IRCAMThermalViewer {
 			this->YLockCurrentMenuItem->Enabled = !this->YRangeLocked;
 			this->YUnlockMenuItem->Enabled = this->YRangeLocked;
 
+			// A log file that was opened with Open Log File and that has notes: the Graph Notes window opens, so the notes are seen. It opens after this refresh is finished
+			// (not inside it), and only once for the file that was opened: not when the same file is read again after Save Log File.
+			if (this->ShowNotesWhenFileRead == true && this->ViewedFilePath != nullptr && this->ShowNotesWhenFileReadPath != nullptr && this->ViewedFilePath->Equals(this->ShowNotesWhenFileReadPath, System::StringComparison::OrdinalIgnoreCase)) {
+
+				this->ShowNotesWhenFileRead = false;
+
+				if (this->FileStateHasNotes == true && this->FileStateNotes->Trim()->Length > 0 && this->IsHandleCreated == true) {
+
+					this->BeginInvoke(gcnew System::Action(this, &DataLogGUI::ShowNotesOfOpenedLogFile));
+
+				}
+
+			}
+
+		}
+
+		// Opens the Graph Notes window for a log file that was just opened and has notes (the notes are in the window; Cancel leaves them as they are)
+		System::Void ShowNotesOfOpenedLogFile() {
+
+			if (this->IsDisposed == true || this->GraphNotes == nullptr || this->GraphNotes->Trim()->Length == 0) { return; }
+
+			this->ShowGraphNotesWindow();
+
 		}
 
 		System::Void ShowTitleCheckBox_CheckedChanged(System::Object^ sender, System::EventArgs^ e) {
@@ -5787,6 +5831,9 @@ namespace IRCAMThermalViewer {
 					this->FileStatePending = false;
 					if (this->SessionStatePending == false) { this->ApplyFileState(); }
 				}
+
+				// The opened file has been read and had no graph state (so no notes): the Graph Notes window is not wanted for it any more
+				if (this->ShowNotesWhenFileRead == true && this->FileStatePending == false && this->ViewedFilePath != nullptr && this->ShowNotesWhenFileReadPath != nullptr && this->ViewedFilePath->Equals(this->ShowNotesWhenFileReadPath, System::StringComparison::OrdinalIgnoreCase)) { this->ShowNotesWhenFileRead = false; }
 
 				// Markers and cursors of an opened session file
 				this->TryApplyPendingSessionState();

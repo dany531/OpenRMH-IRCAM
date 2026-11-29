@@ -185,6 +185,9 @@ int RMH_ThermalViewer_SetPlotDataSetSourcesFromSession(System::Collections::Gene
 System::Collections::Generic::List<System::String^>^ RMH_ThermalViewer_GetTemperatureTrackingForSession();
 int RMH_ThermalViewer_SetTemperatureTrackingFromSession(System::Collections::Generic::List<System::String^>^ Entries);
 bool RMH_ThermalViewer_FileIsInDataLoggingGraphCache(System::String^ FilePath);
+bool RMH_ThermalViewer_GraphCacheFileIsNotSaved(System::String^ FilePath);
+void RMH_ThermalViewer_MarkGraphCacheFileSaved(System::String^ CacheFilePath, System::String^ SavedFilePath);
+System::String^ RMH_ThermalViewer_GetSavedCopyOfGraphCacheFile(System::String^ CacheFilePath);
 
 // --------------------- ROI Temperature Tracking Handling Routines ---------------------- //
 
