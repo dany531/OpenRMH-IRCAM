@@ -787,15 +787,6 @@ namespace IRCAMThermalViewer {
 				if (this->ShowTitleCheckBox->Checked != this->FileStateShowTitle) { this->ShowTitleCheckBox->Checked = this->FileStateShowTitle; }
 				else if (GraphTitle != nullptr) { GraphTitle->Visible = this->FileStateShowTitle; }
 			}
-			else if (this->FileStateHasTitle == true && this->FileStateTitle->Trim()->Length > 0 && this->ShowTitleCheckBox->Checked == false) {
-
-				// A file with a title but without the show / hide line (a file that was edited by hand): the title is shown
-				this->ShowTitleCheckBox->Checked = true;
-
-			}
-
-			// The title shows (or not) as the check box says, also when the check box did not change (the title text was set above), and the plot area is made again for it
-			this->UpdateGraphTitleVisibility();
 
 			if (this->FileStateHasNotes == true) { this->GraphNotes = this->FileStateNotes; }
 
@@ -1254,6 +1245,9 @@ namespace IRCAMThermalViewer {
 			// When the file has been read and it has notes, the Graph Notes window opens (see ApplyFileState)
 			this->ShowNotesWhenFileRead = true;
 			this->ShowNotesWhenFileReadPath = Info->FullPath;
+
+			// The file is always read again, also when the graph already follows this file (otherwise nothing is read, its graph state is not set again and the notes cannot be shown)
+			this->ViewedFilePath = nullptr;
 
 			this->OpenRecoveredSession(Info->FullPath, Info->Delimiter);
 			this->RefreshLogView();
