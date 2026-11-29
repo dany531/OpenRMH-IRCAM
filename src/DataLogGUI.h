@@ -323,7 +323,7 @@ namespace IRCAMThermalViewer {
 			this->FileStateMarkers = gcnew System::Collections::Generic::List<GraphMarker^>();
 			this->FileStateHidden = gcnew System::Collections::Generic::List<int>();
 			this->ShowNotesWhenFileRead = false;
-			this->ShowNotesWhenFileReadPath = nullptr;
+			this->NotesOpenTimer = nullptr;
 			this->SessionStateHidden = gcnew System::Collections::Generic::List<int>();
 			this->SessionStateHasHidden = false;
 			this->ClearFileState();
@@ -367,6 +367,9 @@ namespace IRCAMThermalViewer {
 
 			// The window follows the running session while one is logged
 			if (DataLoggingIsRunningFlag == true || FullPath == nullptr || FullPath->Length == 0) { return; }
+
+			// A session file or a crash recovery shows its file: no Graph Notes window (Open Log File sets this again after this call)
+			this->ShowNotesWhenFileRead = false;
 
 			GlobalVariables::DataLoggingSessionFolderString = System::IO::Path::GetDirectoryName(FullPath);
 			GlobalVariables::DataLoggingSessionFileNameString = System::IO::Path::GetFileName(FullPath);
@@ -790,6 +793,28 @@ namespace IRCAMThermalViewer {
 
 			if (this->FileStateHasNotes == true) { this->GraphNotes = this->FileStateNotes; }
 
+			// A log file that was opened with Open Log File and that has notes: the Graph Notes window opens, so the notes are seen. It is started here, before the rest of the state
+			// is set (so a problem there cannot stop it), and opens a moment later from a timer (not inside this refresh). Only once for the file that was opened.
+			if (this->ShowNotesWhenFileRead == true) {
+
+				this->ShowNotesWhenFileRead = false;
+
+				if (this->GraphNotes != nullptr && this->GraphNotes->Trim()->Length > 0) {
+
+					if (this->NotesOpenTimer == nullptr) {
+
+						this->NotesOpenTimer = gcnew System::Windows::Forms::Timer();
+						this->NotesOpenTimer->Interval = 200;
+						this->NotesOpenTimer->Tick += gcnew System::EventHandler(this, &DataLogGUI::NotesOpenTimer_Tick);
+
+					}
+
+					this->NotesOpenTimer->Start();
+
+				}
+
+			}
+
 			// Hidden lines (before the zoom: the range of the axes follows the lines that are shown)
 			if (this->FileStateHasHidden == true) { this->ApplyHiddenLines(this->FileStateHidden); }
 
@@ -1048,6 +1073,9 @@ namespace IRCAMThermalViewer {
 		// Saves the log file that the graph follows to a file of the user's choice. Returns true when the file was saved.
 		bool SaveLogFileWithDialog() {
 
+			// A file that is read again after this save does not open the Graph Notes window
+			this->ShowNotesWhenFileRead = false;
+
 			System::String^ SourcePath = this->GetSessionLogFilePath();
 
 			if (SourcePath == nullptr) {
@@ -1242,14 +1270,14 @@ namespace IRCAMThermalViewer {
 			if (OpenedGraphTitle != nullptr) { OpenedGraphTitle->Text = "Title"; }
 			this->GraphNotes = "";
 
-			// When the file has been read and it has notes, the Graph Notes window opens (see ApplyFileState)
-			this->ShowNotesWhenFileRead = true;
-			this->ShowNotesWhenFileReadPath = Info->FullPath;
-
 			// The file is always read again, also when the graph already follows this file (otherwise nothing is read, its graph state is not set again and the notes cannot be shown)
 			this->ViewedFilePath = nullptr;
 
 			this->OpenRecoveredSession(Info->FullPath, Info->Delimiter);
+
+			// When the file has been read and it has notes, the Graph Notes window opens (see ApplyFileState). Set after OpenRecoveredSession, which clears it.
+			this->ShowNotesWhenFileRead = true;
+
 			this->RefreshLogView();
 
 			this->ShowLogFileStatus("Log File Opened: " + Info->FullPath, _StatusMessageType_Success);
@@ -1499,7 +1527,7 @@ namespace IRCAMThermalViewer {
 		// Markers, cursors and zoom that a log file has in its "#graph." lines (written by Save Log File), set when the file has been read
 		bool FileStatePending;
 		bool ShowNotesWhenFileRead;                  // True after Open Log File: when the file has been read and it has notes, the Graph Notes window is opened (not for a file that is read again after a save)
-		System::String^ ShowNotesWhenFileReadPath;   // The file that Open Log File opened (the window only opens for that file)
+		System::Windows::Forms::Timer^ NotesOpenTimer;   // One-shot timer that opens the Graph Notes window shortly after the opened log file has been read
 		bool FileStateHasTitle;
 		System::String^ FileStateTitle;
 		bool FileStateHasShowTitle;
@@ -3707,19 +3735,12 @@ namespace IRCAMThermalViewer {
 			this->YLockCurrentMenuItem->Enabled = !this->YRangeLocked;
 			this->YUnlockMenuItem->Enabled = this->YRangeLocked;
 
-			// A log file that was opened with Open Log File and that has notes: the Graph Notes window opens, so the notes are seen. It opens after this refresh is finished
-			// (not inside it), and only once for the file that was opened: not when the same file is read again after Save Log File.
-			if (this->ShowNotesWhenFileRead == true && this->ViewedFilePath != nullptr && this->ShowNotesWhenFileReadPath != nullptr && this->ViewedFilePath->Equals(this->ShowNotesWhenFileReadPath, System::StringComparison::OrdinalIgnoreCase)) {
+		}
 
-				this->ShowNotesWhenFileRead = false;
+		System::Void NotesOpenTimer_Tick(System::Object^ sender, System::EventArgs^ e) {
 
-				if (this->FileStateHasNotes == true && this->FileStateNotes->Trim()->Length > 0 && this->IsHandleCreated == true) {
-
-					this->BeginInvoke(gcnew System::Action(this, &DataLogGUI::ShowNotesOfOpenedLogFile));
-
-				}
-
-			}
+			this->NotesOpenTimer->Stop();
+			this->ShowNotesOfOpenedLogFile();
 
 		}
 
@@ -5827,7 +5848,7 @@ namespace IRCAMThermalViewer {
 				}
 
 				// The opened file has been read and had no graph state (so no notes): the Graph Notes window is not wanted for it any more
-				if (this->ShowNotesWhenFileRead == true && this->FileStatePending == false && this->ViewedFilePath != nullptr && this->ShowNotesWhenFileReadPath != nullptr && this->ViewedFilePath->Equals(this->ShowNotesWhenFileReadPath, System::StringComparison::OrdinalIgnoreCase)) { this->ShowNotesWhenFileRead = false; }
+				if (this->ShowNotesWhenFileRead == true && this->FileStatePending == false) { this->ShowNotesWhenFileRead = false; }
 
 				// Markers and cursors of an opened session file
 				this->TryApplyPendingSessionState();
