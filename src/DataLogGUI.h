@@ -440,6 +440,14 @@ namespace IRCAMThermalViewer {
 
 		}
 
+		// True while a session (or a log file) is still being put into the window: the log file is still read, or its markers, cursors, hidden lines or zoom are not set yet.
+		// The main window waits for this to be false before it takes the "nothing changed" state of an opened session (see the question when the program is closed).
+		bool SessionStateIsStillApplying() {
+
+			return (this->SessionStatePending == true || this->SessionStateZoomX == true || this->SessionStateZoomY == true || this->FileStatePending == true || this->LoadingBehind == true);
+
+		}
+
 		// The log file that the window shows or follows now (the running session, or the session file that was logged last), nullptr when there is none
 		System::String^ GetSessionLogFilePath() {
 
@@ -1691,9 +1699,15 @@ namespace IRCAMThermalViewer {
 			TopPanel->Controls->Add(this->ShowTitleCheckBox);
 
 			this->HintToolTip = gcnew System::Windows::Forms::ToolTip();
-			this->HintToolTip->SetToolTip(this->OpenLogButton, "Opens a log file (.csv or .txt, as written by the data logging) in the graph and the table. Markers, cursors and zoom that the file has (see Save Log File) are set as well.");
-			this->HintToolTip->SetToolTip(this->SaveLogButton, "Saves the log file of the graph (also when the data logging session was not saved). The markers, cursors and zoom of the graph are saved in the file too, so Open Log File shows the graph as it is now; choose 'data only' to save the plain data. The file that the graph shows can be saved under its own name (to add notes, markers or cursors that were set after it was saved).");
-			this->HintToolTip->SetToolTip(this->ShowTitleCheckBox, "Shows the title above the graph and in an exported image. Double-click the title on the graph to edit it.");
+			this->HintToolTip->SetToolTip(this->StartLoggingButton, "Starts a new data logging session with the current data set settings (hot key M).");
+			this->HintToolTip->SetToolTip(this->StopLoggingButton, "Stops the running data logging session (hot key N). You are then asked whether to save it.");
+			this->HintToolTip->SetToolTip(this->OpenFolderButton, "Shows the log file of the graph in Windows Explorer.");
+			this->HintToolTip->SetToolTip(this->OpenLogButton, "Opens a log file (.csv or .txt) in the graph and table, with its saved markers, cursors and zoom.");
+			this->HintToolTip->SetToolTip(this->SaveLogButton, "Saves the log file of the graph as .csv or .txt, with or without markers, cursors and zoom.");
+			this->HintToolTip->SetToolTip(this->ResetZoomButton, "Resets the zoom of the graph to show all data.");
+			this->HintToolTip->SetToolTip(this->AddNotesButton, "Adds or edits the notes of the graph. They are saved with the log file and shown in an exported image.");
+			this->HintToolTip->SetToolTip(this->ExportGraphButton, "Saves the graph as an image (PNG, JPEG or BMP), with the notes and camera information.");
+			this->HintToolTip->SetToolTip(this->ShowTitleCheckBox, "Shows the title above the graph and in an exported image. Double-click the title to edit it.");
 
 			this->AutoScrollCheckBox = gcnew System::Windows::Forms::CheckBox();
 			this->AutoScrollCheckBox->Text = "Auto-scroll table to newest";
@@ -1701,6 +1715,7 @@ namespace IRCAMThermalViewer {
 			this->AutoScrollCheckBox->AutoSize = true;
 			this->AutoScrollCheckBox->Location = System::Drawing::Point(AutoScrollX, 43);
 			this->AutoScrollCheckBox->ForeColor = System::Drawing::Color::White;
+			this->HintToolTip->SetToolTip(this->AutoScrollCheckBox, "Keeps the table scrolled to the newest value while logging.");
 			TopPanel->Controls->Add(this->AutoScrollCheckBox);
 
 			// Table of the logged values

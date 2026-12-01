@@ -25,6 +25,11 @@
 #include "PopUpDialog.h"
 #include "UserGuideViewerGUI.h"
 
+// Question when the program is closed: "Do you want to save the session?"
+#define _SessionClose_AskWhenNeverSaved       1       // 1 = also ask when no session file was ever opened or saved in this run, 0 = only ask for a session file that has changes
+#define _SessionClose_BaselineTickMs          1000    // An opened session settles over several seconds (log file read, markers, zoom): its state is taken when it has not changed between two ticks
+#define _SessionClose_BaselineMaxTicks        30      // Longest wait (ticks) for the state of an opened session to settle
+
 // Class namespace
 namespace IRCAMThermalViewer {
 
@@ -1087,6 +1092,9 @@ namespace IRCAMThermalViewer {
 
 			}
 
+			// Ask whether the session is saved (never saved, or changes since it was saved or opened). Cancel keeps the application open
+			if (this->ConfirmSessionBeforeClose(e->CloseReason) == false) { e->Cancel = true; return; }
+
 			// Update the thermal camera form session parameters into global variables
 			ManagedLocals::ThermalCameraGUIForm->SaveFormSessionSettings();
 
@@ -1213,6 +1221,11 @@ namespace IRCAMThermalViewer {
 		private: System::Windows::Forms::MenuStrip^ SessionMenuStrip;
 		private: System::String^ CurrentSessionPath;
 		private: System::String^ SessionSaveNote;
+		private: System::String^ SavedSessionSignature;                      // State of the session when it was last saved or opened (nullptr = not known yet)
+		private: System::String^ SessionBaselineProbe;                       // State at the last tick of the baseline timer
+		private: int SessionBaselineTicks;
+		private: bool LastSessionSaveWorked;
+		private: System::Windows::Forms::Timer^ SessionBaselineTimer;
 		private: System::Windows::Forms::ToolStripLabel^ SessionNameLabel;
 		private: System::Windows::Forms::Button^ DataLogUndockButton;
 
@@ -1439,12 +1452,9 @@ namespace IRCAMThermalViewer {
 
 		}
 
-		// Saves the session to a file. Returns an empty text when it worked, else the error text
-		private: System::String^ SaveSessionToFile(System::String^ FilePath) {
-
-			try {
-
-				System::Collections::Generic::SortedDictionary<System::String^, System::String^>^ Values = gcnew System::Collections::Generic::SortedDictionary<System::String^, System::String^>();
+		// Collects everything that a session file holds into "Values". With "ForSignature" the logged data is not compressed (its file length and time are used instead),
+		// the values are the same otherwise. Used by the save routine and by the check "has the session changed since it was saved".
+		private: System::Void CollectSessionValues(System::Collections::Generic::SortedDictionary<System::String^, System::String^>^ Values, bool ForSignature) {
 
 				// Update the session parameters that live in the thermal camera form into the global variables
 				ManagedLocals::ThermalCameraGUIForm->SaveFormSessionSettings();
@@ -1477,7 +1487,7 @@ namespace IRCAMThermalViewer {
 
 				// Logged data: the log file that the Data Log window shows is stored inside the session file (compressed). A file that is bigger than
 				// SessionFile::MaxEmbeddedFileBytes is only referred to by its path.
-				this->SessionSaveNote = "";
+				if (ForSignature == false) { this->SessionSaveNote = ""; }
 				System::String^ LogFilePath = ManagedLocals::DataLogGUIForm->GetSessionLogFilePath();
 
 				if (LogFilePath != nullptr) {
@@ -1486,11 +1496,16 @@ namespace IRCAMThermalViewer {
 
 					if (LogFileLength <= SessionFile::MaxEmbeddedFileBytes) {
 						Values["datalog.file.delimiter"] = ManagedLocals::DataLogGUIForm->GetSessionLogDelimiter();
-						Values["datalog.file.gz"] = SessionFile::CompressToBase64(ManagedLocals::DataLogGUIForm->GetLogFileBytesForSession(LogFilePath));
+
+						if (ForSignature == true) {
+							// Only the size and the time of the file: compressing a big log file for every check would be slow
+							Values["datalog.file.sig"] = LogFileLength.ToString(System::Globalization::CultureInfo::InvariantCulture) + "|" + (gcnew System::IO::FileInfo(LogFilePath))->LastWriteTimeUtc.Ticks.ToString(System::Globalization::CultureInfo::InvariantCulture);
+						}
+						else { Values["datalog.file.gz"] = SessionFile::CompressToBase64(ManagedLocals::DataLogGUIForm->GetLogFileBytesForSession(LogFilePath)); }
 					}
 					else {
 						Values["datalog.file.path"] = LogFilePath;
-						this->SessionSaveNote = " The logged data is too big to be stored in the session file: only the path of its file was saved.";
+						if (ForSignature == false) { this->SessionSaveNote = " The logged data is too big to be stored in the session file: only the path of its file was saved."; }
 					}
 
 				}
@@ -1531,10 +1546,138 @@ namespace IRCAMThermalViewer {
 				Values["view.count"] = ViewEntries->Count.ToString(System::Globalization::CultureInfo::InvariantCulture);
 				for (int i = 0; i < ViewEntries->Count; i++) { Values["view." + i.ToString("000", System::Globalization::CultureInfo::InvariantCulture)] = ViewEntries[i]; }
 
+		}
+
+		// Saves the session to a file. Returns an empty text when it worked, else the error text
+		private: System::String^ SaveSessionToFile(System::String^ FilePath) {
+
+			try {
+
+				System::Collections::Generic::SortedDictionary<System::String^, System::String^>^ Values = gcnew System::Collections::Generic::SortedDictionary<System::String^, System::String^>();
+
+				this->CollectSessionValues(Values, false);
+
 				return SessionFile::WriteFile(FilePath, Values);
 
 			}
 			catch (System::Exception^ Ex) { return Ex->Message; }
+
+		}
+
+		// A short text that stands for the state of the session (a hash of everything that a session file holds, except the time of saving and the window layout: window
+		// positions, window state, shown page and pulled-out windows are not counted as changes). nullptr when the state cannot be read.
+		private: System::String^ ComputeSessionSignature() {
+
+			try {
+
+				System::Collections::Generic::SortedDictionary<System::String^, System::String^>^ Values = gcnew System::Collections::Generic::SortedDictionary<System::String^, System::String^>();
+				this->CollectSessionValues(Values, true);
+
+				System::Text::StringBuilder^ Builder = gcnew System::Text::StringBuilder();
+
+				for each (System::Collections::Generic::KeyValuePair<System::String^, System::String^> Item in Values) {
+
+					if (Item.Key->StartsWith("meta.") == true || Item.Key->StartsWith("ui.") == true) { continue; }
+					Builder->Append(Item.Key)->Append('=')->Append(Item.Value)->Append('\n');
+
+				}
+
+				System::Security::Cryptography::SHA256^ Hash = System::Security::Cryptography::SHA256::Create();
+				cli::array<System::Byte>^ HashBytes = Hash->ComputeHash(System::Text::Encoding::UTF8->GetBytes(Builder->ToString()));
+				return System::Convert::ToBase64String(HashBytes);
+
+			}
+			catch (System::Exception^) { return nullptr; }
+
+		}
+
+		// Takes the state of the session as "saved" (called after a save)
+		private: System::Void MarkSessionAsSaved() {
+
+			if (this->SessionBaselineTimer != nullptr) { this->SessionBaselineTimer->Stop(); }
+			this->SavedSessionSignature = this->ComputeSessionSignature();
+
+		}
+
+		// Starts waiting for the state of an opened session to settle (the log file is read and the markers, cursors and zoom are set over several refreshes);
+		// the state is then taken as "saved"
+		private: System::Void StartSessionBaselineWait() {
+
+			this->SavedSessionSignature = nullptr;
+			this->SessionBaselineProbe = nullptr;
+			this->SessionBaselineTicks = 0;
+
+			if (this->SessionBaselineTimer == nullptr) {
+				this->SessionBaselineTimer = gcnew System::Windows::Forms::Timer();
+				this->SessionBaselineTimer->Interval = _SessionClose_BaselineTickMs;
+				this->SessionBaselineTimer->Tick += gcnew System::EventHandler(this, &MainGUI::SessionBaselineTimer_Tick);
+			}
+
+			this->SessionBaselineTimer->Start();
+
+		}
+
+		private: System::Void SessionBaselineTimer_Tick(System::Object^ sender, System::EventArgs^ e) {
+
+			this->SessionBaselineTicks++;
+
+			System::String^ Now = this->ComputeSessionSignature();
+			bool StillApplying = (ManagedLocals::DataLogGUIForm != nullptr && ManagedLocals::DataLogGUIForm->SessionStateIsStillApplying() == true);
+
+			// Settled: nothing is waiting to be applied and the state is the same as one tick ago (or the longest wait is over)
+			if ((StillApplying == false && Now != nullptr && this->SessionBaselineProbe != nullptr && Now->Equals(this->SessionBaselineProbe) == true) || this->SessionBaselineTicks >= _SessionClose_BaselineMaxTicks) {
+
+				this->SessionBaselineTimer->Stop();
+				this->SavedSessionSignature = Now;
+				return;
+
+			}
+
+			this->SessionBaselineProbe = Now;
+
+		}
+
+		// True when the session has something that is not saved: it was never saved in this run, or its state is not the state of the last save / open
+		private: bool SessionHasUnsavedChanges() {
+
+			if (this->CurrentSessionPath == nullptr) { return (_SessionClose_AskWhenNeverSaved == 1); }
+
+			// An opened session that has not settled yet has no changes that the user could have made
+			if (this->SavedSessionSignature == nullptr) { return false; }
+
+			System::String^ Now = this->ComputeSessionSignature();
+			if (Now == nullptr) { return false; }
+
+			return (Now->Equals(this->SavedSessionSignature) == false);
+
+		}
+
+		// Question when the program is closed. Returns false when the closing is cancelled
+		private: bool ConfirmSessionBeforeClose(System::Windows::Forms::CloseReason Reason) {
+
+			// Windows is shutting down: no question (like the data logging question), the last session file is still written by the closing routine
+			if (Reason == System::Windows::Forms::CloseReason::WindowsShutDown) { return true; }
+
+			if (this->SessionHasUnsavedChanges() == false) { return true; }
+
+			System::String^ Question = (this->CurrentSessionPath == nullptr)
+				? "The session has not been saved.\n\nDo you want to save it before closing?"
+				: "The session \"" + System::IO::Path::GetFileNameWithoutExtension(this->CurrentSessionPath) + "\" has changes that are not saved.\n\nDo you want to save them before closing?";
+
+			System::Windows::Forms::DialogResult Answer = System::Windows::Forms::MessageBox::Show(this, Question, "Save Session",
+				System::Windows::Forms::MessageBoxButtons::YesNoCancel, System::Windows::Forms::MessageBoxIcon::Question, System::Windows::Forms::MessageBoxDefaultButton::Button1);
+
+			// Cancel: the program stays open
+			if (Answer == System::Windows::Forms::DialogResult::Cancel) { return false; }
+
+			// No: close without saving
+			if (Answer != System::Windows::Forms::DialogResult::Yes) { return true; }
+
+			// Yes: Save Session (a session without a file asks for a name first). A cancelled Save window or a failed save keeps the program open
+			this->LastSessionSaveWorked = false;
+			this->SessionSaveMenuItem_Click(nullptr, System::EventArgs::Empty);
+
+			return this->LastSessionSaveWorked;
 
 		}
 
@@ -1834,6 +1977,7 @@ namespace IRCAMThermalViewer {
 
 				this->CurrentSessionPath = FilePath;
 				this->UpdateSessionTitleBar();
+				this->StartSessionBaselineWait();
 
 				System::String^ Summary = "Session Opened: " + System::IO::Path::GetFileName(FilePath) + " (" + SetCount.ToString() + " Settings Set";
 				if (SkippedCount > 0) { Summary = Summary + ", " + SkippedCount.ToString() + " Not Available Now"; }
@@ -1863,6 +2007,8 @@ namespace IRCAMThermalViewer {
 
 			this->CurrentSessionPath = FilePath;
 			this->UpdateSessionTitleBar();
+			this->MarkSessionAsSaved();
+			this->LastSessionSaveWorked = true;
 			this->WriteSessionStatus("Session Saved: " + System::IO::Path::GetFileName(FilePath) + this->SessionSaveNote, _StatusMessageType_Success);
 
 		}
