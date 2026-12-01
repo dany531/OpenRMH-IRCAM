@@ -137,7 +137,7 @@ namespace IRCAMThermalViewer {
 			HandleFormsOpeningDockingAndUndocking(ManagedLocals::WelcomeScreenForm, this->MainViewTopPanel, &isWelcomeScreenFormOpen, &isWelcomeScreenFormDocked, &isWelcomeScreenFormUndocked, _FormDockingState_DockForm);
 
 			// Update the title bar string of the form
-			RMH_Winforms_ChangeFormTitleBarText(this, ApplicationInformationString + _CustomBuild_TitleSuffix);
+			this->UpdateSessionTitleBar();
 
 		}
 
@@ -1213,6 +1213,7 @@ namespace IRCAMThermalViewer {
 		private: System::Windows::Forms::MenuStrip^ SessionMenuStrip;
 		private: System::String^ CurrentSessionPath;
 		private: System::String^ SessionSaveNote;
+		private: System::Windows::Forms::ToolStripLabel^ SessionNameLabel;
 		private: System::Windows::Forms::Button^ DataLogUndockButton;
 
 
@@ -1221,7 +1222,8 @@ namespace IRCAMThermalViewer {
 		// A session file holds the settings of the whole program: the application configuration (colors, paths, ...), the value of every setting control of the
 		// forms (thermal camera, live view tools, temperature plots, 3D plot, emissivity table), the Data Log graph settings and the window / page that was shown.
 		// See SessionFile.h for the file layout. Measurements that are placed on the live view (crosshairs, ROIs, lines), the logged data and the video / snapshot
-		// files are not part of a session file.
+		// files are not part of a session file. The live view settings that buttons and context menu items switch (dual color palette, inverted palettes, colorbar range scaling,
+		// histogram on / off, source, number of bins and palette) are saved as the view.* entries (RMH_ThermalViewer_GetLiveViewSettingsForSession).
 
 		private: System::Void BuildSessionMenu() {
 
@@ -1268,6 +1270,16 @@ namespace IRCAMThermalViewer {
 			SessionItem->ForeColor = System::Drawing::Color::White;
 			this->SessionMenuStrip->Items->Add(SessionItem);
 
+			// The name of the current session is shown in the middle of the menu bar (the title bar of Windows can only show a text at the left). The label has no text until a
+			// session is opened or saved, and its left margin is set so it stays in the middle when the window is resized (CenterSessionNameLabel)
+			this->SessionNameLabel = gcnew System::Windows::Forms::ToolStripLabel();
+			this->SessionNameLabel->Name = "SessionNameLabel";
+			this->SessionNameLabel->Text = "";
+			this->SessionNameLabel->ForeColor = System::Drawing::Color::White;
+			this->SessionNameLabel->Margin = System::Windows::Forms::Padding(0);
+			this->SessionMenuStrip->Items->Add(this->SessionNameLabel);
+			this->SessionMenuStrip->Resize += gcnew System::EventHandler(this, &MainGUI::SessionMenuStrip_Resize);
+
 			// Added last, so the menu bar is docked first (at the very top of the window)
 			this->MainMenuStrip = this->SessionMenuStrip;
 			this->Controls->Add(this->SessionMenuStrip);
@@ -1294,14 +1306,39 @@ namespace IRCAMThermalViewer {
 
 		private: System::Void UpdateSessionTitleBar() {
 
-			// The name of the session file is shown in the title bar
-			std::string Title = ApplicationInformationString + _CustomBuild_TitleSuffix;
+			// The title bar shows only the application name and the version number (at the left). The name of the session file is shown in the middle of the menu bar below it
+			RMH_Winforms_ChangeFormTitleBarText(this, ApplicationTitleBarString);
 
-			if (this->CurrentSessionPath != nullptr) {
-				Title = Title + std::string(" - Session: ") + RMH_Conversion_SystemStringToStdString(System::IO::Path::GetFileNameWithoutExtension(this->CurrentSessionPath));
+			if (this->SessionNameLabel != nullptr) {
+
+				if (this->CurrentSessionPath != nullptr) { this->SessionNameLabel->Text = "Session: " + System::IO::Path::GetFileNameWithoutExtension(this->CurrentSessionPath); }
+				else { this->SessionNameLabel->Text = ""; }
+
+				this->CenterSessionNameLabel();
+
 			}
 
-			RMH_Winforms_ChangeFormTitleBarText(this, Title);
+		}
+
+		private: System::Void CenterSessionNameLabel() {
+
+			// Puts the session name label in the middle of the menu bar: the menu bar lays its items out from the left, so the space left of the label is its left margin
+			if (this->SessionMenuStrip == nullptr || this->SessionNameLabel == nullptr || this->SessionMenuStrip->Items->Count < 1) { return; }
+
+			System::Windows::Forms::ToolStripItem^ FirstItem = this->SessionMenuStrip->Items[0];
+			int TextWidth = System::Windows::Forms::TextRenderer::MeasureText(this->SessionNameLabel->Text, this->SessionNameLabel->Font).Width;
+			int LeftEdge = this->SessionMenuStrip->Padding.Left + FirstItem->Margin.Horizontal + FirstItem->Width;
+			int LeftMargin = (this->SessionMenuStrip->ClientSize.Width - TextWidth) / 2 - LeftEdge;
+
+			if (LeftMargin < 6) { LeftMargin = 6; }
+
+			if (this->SessionNameLabel->Margin.Left != LeftMargin) { this->SessionNameLabel->Margin = System::Windows::Forms::Padding(LeftMargin, 0, 0, 0); }
+
+		}
+
+		private: System::Void SessionMenuStrip_Resize(System::Object^ sender, System::EventArgs^ e) {
+
+			this->CenterSessionNameLabel();
 
 		}
 
@@ -1488,6 +1525,11 @@ namespace IRCAMThermalViewer {
 				System::Collections::Generic::List<System::String^>^ TrackEntries = RMH_ThermalViewer_GetTemperatureTrackingForSession();
 				Values["track.count"] = TrackEntries->Count.ToString(System::Globalization::CultureInfo::InvariantCulture);
 				for (int i = 0; i < TrackEntries->Count; i++) { Values["track." + i.ToString("000", System::Globalization::CultureInfo::InvariantCulture)] = TrackEntries[i]; }
+
+				// Live view settings that buttons and context menu items switch (dual color palette, inverted palettes, colorbar range scaling, histogram): the control walker above does not see them
+				System::Collections::Generic::List<System::String^>^ ViewEntries = RMH_ThermalViewer_GetLiveViewSettingsForSession();
+				Values["view.count"] = ViewEntries->Count.ToString(System::Globalization::CultureInfo::InvariantCulture);
+				for (int i = 0; i < ViewEntries->Count; i++) { Values["view." + i.ToString("000", System::Globalization::CultureInfo::InvariantCulture)] = ViewEntries[i]; }
 
 				return SessionFile::WriteFile(FilePath, Values);
 
@@ -1679,6 +1721,40 @@ namespace IRCAMThermalViewer {
 					}
 
 					SetCount += RMH_ThermalViewer_SetTemperatureTrackingFromSession(TrackEntries);
+
+				}
+
+				// Live view settings of the buttons and context menu items (only when the session file has them): dual color palette, inverted palettes, colorbar range scaling and
+				// histogram. Applied after the controls (the dual palette needs its palette selection) and after the live view measurements (a histogram source can be a line or a ROI)
+				if (Values->ContainsKey("view.count") == true) {
+
+					System::Collections::Generic::List<System::String^>^ ViewEntries = gcnew System::Collections::Generic::List<System::String^>();
+
+					for (int i = 0; i < 100; i++) {
+						System::String^ Entry = nullptr;
+						if (Values->TryGetValue("view." + i.ToString("000", System::Globalization::CultureInfo::InvariantCulture), Entry) == false) { break; }
+						ViewEntries->Add(Entry);
+					}
+
+					// The dual color palette button toggles the setting, so its routine is only run when the setting is different. The routine is run directly: a click on the button
+					// does nothing while the live view page is not the shown page. A disabled button (no camera) is skipped, like the controls of the forms
+					for (int i = 0; i < ViewEntries->Count; i++) {
+
+						if (ViewEntries[i]->StartsWith("DUALPALETTE;", System::StringComparison::Ordinal) == false) { continue; }
+
+						bool WantedDualPalette = (ViewEntries[i] == "DUALPALETTE;1");
+
+						IRCAMThermalViewer::LiveViewTools^ ToolsForm = dynamic_cast<IRCAMThermalViewer::LiveViewTools^>(this->GetLiveViewToolsFormForSession());
+
+						if (ToolsForm != nullptr && GlobalVariables::GlobalDualColorPaletteButton != nullptr && GlobalVariables::GlobalDualColorPaletteButton->Enabled == true) {
+							if (DualColorPaletteEnableFlag != WantedDualPalette) { ToolsForm->DualColorPaletteButton_Click(nullptr, nullptr); }
+							SetCount++;
+						}
+						else { SkippedCount++; }
+
+					}
+
+					SetCount += RMH_ThermalViewer_SetLiveViewSettingsFromSession(ViewEntries);
 
 				}
 

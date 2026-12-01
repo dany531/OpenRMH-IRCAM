@@ -27,6 +27,7 @@
 #include "RMH_FullFrameTempData_Resources.h"
 #include "RMH_DataLoggingFeature_Resources.h"
 #include "RMH_GeneralTriggerEvent_Resources.h"
+#include "RMH_Application_ColorBarAndPalette.h"
 
 // Global namespaces
 using namespace System;
@@ -6166,3 +6167,154 @@ int RMH_ThermalViewer_SetTemperatureTrackingFromSession(System::Collections::Gen
 	return SetCount;
 
 }
+
+
+// ------- Live View Palette And Histogram Settings (Buttons And Context Menu Items) In A Session File ------- //
+
+static void RMH_ThermalViewer_SessionTogglePaletteInversion(int MenuTag) {
+
+	// This routine runs the same routine as the 'Invert ...' context menu items of the live view. The routine only needs the identification tag of the
+	// menu item (0 = live view palette, 1 = dual palette, 2 = colorbar background palette) and toggles the matching inversion flag
+
+	System::Windows::Forms::ToolStripMenuItem^ InvertItem = gcnew System::Windows::Forms::ToolStripMenuItem();
+	InvertItem->Tag = MenuTag.ToString(System::Globalization::CultureInfo::InvariantCulture);
+
+	RMH_ColorPalette_InvertColorPalettes(InvertItem);
+
+}
+
+System::Collections::Generic::List<System::String^>^ RMH_ThermalViewer_GetLiveViewSettingsForSession() {
+
+	// This routine returns the live view settings that are switched by buttons and context menu items as "name;value" entries, for a session file. The control
+	// walker of the session file only sees check boxes, number boxes, drop-down lists, track bars and text boxes, so these settings are saved here:
+	//   DUALPALETTE (0/1)  dual color palette button          INVERTLIVE / INVERTDUAL / INVERTBAR (0/1)  'Invert ...' palette context menu items
+	//   LIVERANGE / DUALRANGE (0/1)  colorbar range scaling of the live view palette / the dual palette
+	//   HIST (0/1)  histogram button     HISTSOURCE (tag)  histogram source     HISTBINS (number)  number of bins
+	//   HISTPALETTE (0 = live view palette, 1 = dual palette)     HISTRANGED (1 = ranged palette, 0 = full palette)
+
+	System::Collections::Generic::List<System::String^>^ Entries = gcnew System::Collections::Generic::List<System::String^>();
+	System::Globalization::CultureInfo^ Culture = System::Globalization::CultureInfo::InvariantCulture;
+
+	Entries->Add(System::String::Concat("DUALPALETTE;", DualColorPaletteEnableFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("INVERTLIVE;", InvertLiveViewPaletteFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("INVERTDUAL;", InvertLiveViewDualPaletteFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("INVERTBAR;", InvertColorBarBackgroundPaletteFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("LIVERANGE;", LiveViewPaletteRangeScalingEnableFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("DUALRANGE;", DualPaletteRangeScalingEnableFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("HIST;", LiveViewHistogramEnableFlag == true ? "1" : "0"));
+	int SourceTagValue = (int)HistogramDataSourceTag;
+	Entries->Add(System::String::Concat("HISTSOURCE;", SourceTagValue.ToString(Culture)));
+	Entries->Add(System::String::Concat("HISTPALETTE;", HistogramDualOrLiveViewPaletteFlag == true ? "1" : "0"));
+	Entries->Add(System::String::Concat("HISTRANGED;", HistogramShowRangedPaletteFlag == true ? "1" : "0"));
+
+	if (GlobalVariables::OpenGLHistogram != nullptr) {
+		int NumberOfBinsValue = (int)GlobalVariables::OpenGLHistogram->RMH_OpenGL_GetHistogramNumberOfBins();
+		Entries->Add(System::String::Concat("HISTBINS;", NumberOfBinsValue.ToString(Culture)));
+	}
+
+	return Entries;
+
+}
+
+int RMH_ThermalViewer_SetLiveViewSettingsFromSession(System::Collections::Generic::List<System::String^>^ Entries) {
+
+	// This routine sets the live view settings of a session file (see RMH_ThermalViewer_GetLiveViewSettingsForSession). The buttons and menu items toggle their setting,
+	// so a toggle routine is only called when the setting is different - the live view then shows the same as after a click. An entry that is not in the file is left as it
+	// is (older session files), and a setting whose button is disabled at the moment (for example the histogram while no camera is connected) is skipped. The dual color palette
+	// button (DUALPALETTE) is handled by the main window, because its routine belongs to the live view tools form. Returns the number of settings that were set.
+
+	if (Entries == nullptr) { return 0; }
+
+	System::Globalization::CultureInfo^ Culture = System::Globalization::CultureInfo::InvariantCulture;
+	System::Collections::Generic::Dictionary<System::String^, System::String^>^ Settings = gcnew System::Collections::Generic::Dictionary<System::String^, System::String^>();
+
+	for (int e = 0; e < Entries->Count; e++) {
+
+		cli::array<System::String^>^ Parts = Entries[e]->Split(';');
+		if (Parts->Length != 2) { continue; }
+
+		Settings[Parts[0]] = Parts[1];
+
+	}
+
+	int SetCount = 0;
+	System::String^ Value = nullptr;
+	bool PalettesReady = (GlobalVariables::OpenGLColorBar != nullptr && GlobalVariables::OpenGLHistogram != nullptr);
+
+	// Colorbar range scaling (these menu items only set a flag)
+	if (Settings->TryGetValue("LIVERANGE", Value) == true) { LiveViewPaletteRangeScalingEnableFlag = (Value == "1"); SetCount++; }
+	if (Settings->TryGetValue("DUALRANGE", Value) == true) { DualPaletteRangeScalingEnableFlag = (Value == "1"); SetCount++; }
+
+	// Inverted palettes (the routine of the menu items updates the histogram and the colorbar as well)
+	if (PalettesReady == true) {
+
+		if (Settings->TryGetValue("INVERTLIVE", Value) == true) {
+			if ((Value == "1") != InvertLiveViewPaletteFlag) { RMH_ThermalViewer_SessionTogglePaletteInversion(0); }
+			SetCount++;
+		}
+
+		if (Settings->TryGetValue("INVERTDUAL", Value) == true) {
+			if ((Value == "1") != InvertLiveViewDualPaletteFlag) { RMH_ThermalViewer_SessionTogglePaletteInversion(1); }
+			SetCount++;
+		}
+
+		if (Settings->TryGetValue("INVERTBAR", Value) == true) {
+			if ((Value == "1") != InvertColorBarBackgroundPaletteFlag) { RMH_ThermalViewer_SessionTogglePaletteInversion(2); }
+			SetCount++;
+		}
+
+	}
+
+	// Histogram on / off (the button can only be used when it is enabled)
+	if (Settings->TryGetValue("HIST", Value) == true && GlobalVariables::GlobalShowLineHistButton != nullptr && GlobalVariables::GlobalLiveViewHistogramPanel != nullptr && GlobalVariables::GlobalShowLineHistButton->Enabled == true) {
+
+		if ((Value == "1") != LiveViewHistogramEnableFlag) { RMH_ThermalViewer_EnableLiveViewHistogram(); }
+		SetCount++;
+
+	}
+
+	if (GlobalVariables::OpenGLHistogram != nullptr) {
+
+		// Number of bins
+		int NumberOfBins = 0;
+
+		if (Settings->TryGetValue("HISTBINS", Value) == true && System::Int32::TryParse(Value, System::Globalization::NumberStyles::Integer, Culture, NumberOfBins) == true && NumberOfBins > 0) {
+			if (GlobalVariables::OpenGLHistogram->RMH_OpenGL_SetHistogramNumberOfBinsValue((unsigned int)NumberOfBins) == true) { SetCount++; }
+		}
+
+		// Color palette of the histogram (live view palette or dual palette, ranged or full palette) - these menu items only set a flag
+		if (Settings->TryGetValue("HISTPALETTE", Value) == true) { HistogramDualOrLiveViewPaletteFlag = (Value == "1"); SetCount++; }
+		if (Settings->TryGetValue("HISTRANGED", Value) == true) { HistogramShowRangedPaletteFlag = (Value == "1"); SetCount++; }
+
+		RMH_ColorPalette_UpdateHistogramColorPaletteInvertionState();
+
+		// Data source of the histogram: the context menu item with the saved identification tag. A line or ROI that is not on the live view (its item is disabled)
+		// cannot be the source, so the source is then left as it is
+		int SourceTag = -1;
+
+		if (GlobalVariables::GlobalhistogramSourceToolStripMenuItem != nullptr && Settings->TryGetValue("HISTSOURCE", Value) == true && System::Int32::TryParse(Value, System::Globalization::NumberStyles::Integer, Culture, SourceTag) == true) {
+
+			for (int i = 0; i < GlobalVariables::GlobalhistogramSourceToolStripMenuItem->DropDownItems->Count; i++) {
+
+				System::Windows::Forms::ToolStripMenuItem^ SourceItem = dynamic_cast<System::Windows::Forms::ToolStripMenuItem^>(GlobalVariables::GlobalhistogramSourceToolStripMenuItem->DropDownItems[i]);
+				if (SourceItem == nullptr || SourceItem->Tag == nullptr || SourceItem->Enabled == false) { continue; }
+
+				if (System::Convert::ToString(SourceItem->Tag) == SourceTag.ToString(Culture)) {
+
+					RMH_ThermalViewer_ChangeHistoramDataSource(SourceItem);
+					RMH_ColorPalette_UpdateHistogramColorPaletteInvertionState();
+					SetCount++;
+					break;
+
+				}
+
+			}
+
+		}
+
+	}
+
+	return SetCount;
+
+}
+

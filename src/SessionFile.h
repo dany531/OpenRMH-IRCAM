@@ -17,6 +17,8 @@
  *    lv.*            the temperature crosshairs, lines and ROIs of the live view
  *    plot.ds.*       the Data Set Source of the 10 plot data sets (slot;index;name), set again after the controls
  *    track.*         the tracking buttons of the live view (MAX, MIN, CENTER temperature, mouse CURSOR) as name;0/1
+ *    view.*          the live view settings that buttons and context menu items switch (dual color palette, inverted palettes, colorbar range scaling,
+ *                    histogram on / off, source, number of bins and palette) as name;value, set after the controls and the live view measurements
  *    datalog.Zoom*   zoom of the Data Log graph (time axis: elapsed seconds, temperature axis: values), set when the log file has been read
  *
  *  The routines here do not know the forms of the program: the main window gives them the forms to walk through.

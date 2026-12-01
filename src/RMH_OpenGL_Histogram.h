@@ -608,6 +608,25 @@ namespace OpenGLHistogram {
 
 		}
 
+		public: unsigned int RMH_OpenGL_GetHistogramNumberOfBins() {
+
+			// This routine returns the number of bins rendered by the histogram (used when a session file is saved)
+			return NumberOfHistogramBins;
+
+		}
+
+		public: bool RMH_OpenGL_SetHistogramNumberOfBinsValue(unsigned int NumberOfBins) {
+
+			// This routine sets the number of bins rendered by the histogram from a number (used when a session file is opened). Only the numbers of the
+			// 'Number Of Bins' context menu are accepted (4, 8, 16, 32, 64, 128, 256 and 512). Returns true when the number was set
+			if (NumberOfBins < 4 || NumberOfBins > 512 || (NumberOfBins & (NumberOfBins - 1)) != 0) { return false; }
+
+			NumberOfHistogramBins = NumberOfBins;
+
+			return true;
+
+		}
+
 		public: GLvoid RMH_OpenGL_RenderHistogram(unsigned int TexturePanelWidth, unsigned int TexturePanelHeight) {
 
 			// This routine renders all graphical objects that the histogram consists of

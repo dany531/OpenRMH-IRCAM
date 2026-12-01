@@ -184,6 +184,11 @@ System::Collections::Generic::List<System::String^>^ RMH_ThermalViewer_GetPlotDa
 int RMH_ThermalViewer_SetPlotDataSetSourcesFromSession(System::Collections::Generic::List<System::String^>^ Entries);
 System::Collections::Generic::List<System::String^>^ RMH_ThermalViewer_GetTemperatureTrackingForSession();
 int RMH_ThermalViewer_SetTemperatureTrackingFromSession(System::Collections::Generic::List<System::String^>^ Entries);
+
+// ------- Live View Palette And Histogram Settings (Buttons And Context Menu Items) In A Session File ------- //
+
+System::Collections::Generic::List<System::String^>^ RMH_ThermalViewer_GetLiveViewSettingsForSession();
+int RMH_ThermalViewer_SetLiveViewSettingsFromSession(System::Collections::Generic::List<System::String^>^ Entries);
 bool RMH_ThermalViewer_FileIsInDataLoggingGraphCache(System::String^ FilePath);
 bool RMH_ThermalViewer_GraphCacheFileIsNotSaved(System::String^ FilePath);
 void RMH_ThermalViewer_MarkGraphCacheFileSaved(System::String^ CacheFilePath, System::String^ SavedFilePath);
