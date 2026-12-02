@@ -250,7 +250,7 @@ one after a temperature range switch) the plot and the data logging file used to
 (the camera sees a uniform surface, so maximum, minimum and center all move towards the shutter temperature), the non-uniformity map and the
 temperature look-up table are regenerated, and the first frames after the shutter reopens are not reliable yet.
 
-Now the **last good value of every data set is frozen** from the start of the calibration until **300 ms after it has finished**:
+Now the **last good value of every data set is frozen** from the start of the calibration until **the camera frames look normal again** (never less than 300 ms and never more than 4 s after the calibration has finished):
 
 - The **2D plot** (Plots window) shows a flat line for that time instead of a spike or dip.
 - The **data logging file** (and with it the Data Log window) gets the repeated last good value for the samples that fall in that time. With a 1 s
@@ -258,7 +258,15 @@ Now the **last good value of every data set is frozen** from the start of the ca
 - The CSV format is **not changed**: there is no extra column, so the Data Log window and the MATLAB examples keep working.
 
 The frozen samples are repeated values, not measurements. If you need to know which samples were affected, look at the calibration messages in the
-information area, or compare with the calibration period (180 s by default). The settle time is `_CalibrationFreezeSettleTimeMs` (see section 4).
+information area, or compare with the calibration period (180 s by default).
+
+**When does the hold end (changed in this branch)?** Before, the hold ended a fixed 300 ms after the calibration, which sometimes was too early (a few bad
+frames got through as spikes in long logs). Now the video thread looks at every new frame after the calibration. A frame counts as *normal* when its maximum,
+minimum, center and average temperature are close to those of the previous new frame (the shutter is not moving any more) and, when the scene before the
+calibration was not flat, its spread (maximum - minimum) is still at least 80 % of what it was (a closed shutter gives a flat image). The hold ends when 5 new
+frames in a row are normal, but not before 300 ms and not later than 4 s after the calibration. The information area shows one line per calibration, for
+example *Calibration Hold Released 360 ms After The Calibration (5 Normal Frames In A Row).* If the time limit was reached it says so (warning): then the
+frames did not look normal in time (for example the camera was moved, or the shutter was slow). The limits are in section 4.
 
 ### 1.20 Frame around the Data Log graph (new)
 
@@ -1057,7 +1065,13 @@ Note: `RMH_Application_ThermalViewer.cpp` uses an older Windows text encoding. U
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `_CalibrationFreezeSettleTimeMs` | 300 | Time in ms that the plot and data logging values stay frozen after a shutter calibration has finished. Raise it if a small bump is still visible right after the shutter reopens. |
+| `_CalibrationFreezeSettleTimeMs` | 300 | Shortest time in ms that the plot and data logging values stay frozen after a shutter calibration has finished. |
+| `_CalibrationFreezeMaxSettleTimeMs` | 4000 | Longest time in ms of the hold after the calibration; it is released at that time even when the frames do not look normal. |
+| `_CalibrationFreezeStableFrames` | 5 | Number of new frames in a row that must look normal before the hold ends. |
+| `_CalibrationFreezeToleranceMaxC` | 1.0 | Largest change in deg C of the maximum temperature between two new frames that still counts as stable. |
+| `_CalibrationFreezeToleranceOtherC` | 0.5 | The same for the minimum, center and average temperature. |
+| `_CalibrationFreezeMinSpreadRatio` | 0.8 | The spread (maximum - minimum) must be at least this part of the spread before the calibration. |
+| `_CalibrationFreezeSpreadCheckMinC` | 3.0 | The spread check is skipped when the scene before the calibration had a spread smaller than this (deg C). |
 
 ---
 
@@ -1110,7 +1124,7 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 | Data Log graph: left-drag rectangle zooms both X and Y; Reset Zoom works | Not tested yet |
 | Warning window for more than 100000 samples: Start starts, Cancel does not start; no window for alarm / trigger starts | Not tested yet |
 | Calibration freeze: no spikes / dips in the plot and in the data logging file during periodic (auto) calibration, Calibrate Camera button and drift-based calibration | Not tested yet |
-| Calibration freeze: no bump right after the shutter reopens with the default 300 ms settle time | Not tested yet |
+| Calibration freeze: no bump right after the shutter reopens; one information line per calibration says how long the hold was and whether the time limit was reached (long log, 1 - 2 hours) | Not tested yet |
 | Calibration freeze: build compiles (MSVC, /clr) | Not tested yet |
 | Data Log graph: frame on all four sides of the plot area (also while zoomed and in the exported image); layout of the graph unchanged | Not tested yet |
 | Export Graph Image: line with the first and last value of the time and temperature axis in the strip (automatic range, zoomed, locked X / Y range, number of ticks) | Not tested yet |
@@ -1268,6 +1282,8 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 - Recordings made with the old code lost the detector value. `tests/tools/ircam_raw.py` still has the old logic for this camera.
 - If the start-up sequence misbehaves, set `_AutoStart_Enabled` to 0 and rebuild.
 - The calibration freeze (1.19) holds a repeated last value; it is not an interpolation and the CSV has no column that marks the frozen samples.
+- The calibration freeze only protects the plot and the data logging file. Temperature alarms, trigger events, the live view readouts and the statistics window still use the live values. A single bad frame after the hold has ended, and a shutter movement that the camera starts by itself, are not caught.
+- The frame check (1.19) cannot tell a flat scene apart from a closed shutter (the spread check is skipped for a scene flatter than 3 deg C), and a camera that is moved during a calibration makes the hold last until the time limit.
 - The calibration code (UI thread) and the video thread still use the same frame buffers and the same look-up table without a lock. The freeze hides
   the values, but a single outlier frame right after a calibration is still possible in theory. The proper fix would be a lock around the calibration
   and the frame processing.
