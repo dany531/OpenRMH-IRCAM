@@ -1875,6 +1875,10 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 	static unsigned int StableFrames = 0;
 	static int SeenSettleStartTick = 0;
 
+	// Numbers that explain a long hold (only counted while settling)
+	static int FramesChecked = 0, FramesNotStable = 0, FramesFlat = 0;
+	static int LastFrameTick = 0, LongestGapMs = 0;
+
 	// Only a new frame counts: a repeated frame (the same data converted again) would always look perfectly stable
 	bool NewFrame = (IsCapturedFrameNewFlag == true && LiveViewRunStopFlag == true);
 
@@ -1909,13 +1913,22 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 		SeenSettleStartTick = SettleStartTick;
 		HavePreviousFrame = false;
 		StableFrames = 0;
+		FramesChecked = 0;
+		FramesNotStable = 0;
+		FramesFlat = 0;
+		LastFrameTick = SettleStartTick;
+		LongestGapMs = 0;
 
 	}
 
 	if (NewFrame == false) { return; }
 
-	// Time since the calibration has finished (wrap-safe)
-	int ElapsedMilliSec = (int)(System::Environment::TickCount - SettleStartTick);
+	// Time since the calibration has finished (wrap-safe), and the time since the previous frame was checked (for the first frame: since the calibration finished)
+	int NowTick = System::Environment::TickCount;
+	int ElapsedMilliSec = (int)(NowTick - SettleStartTick);
+	int GapMilliSec = (int)(NowTick - LastFrameTick);
+	if (GapMilliSec > LongestGapMs) { LongestGapMs = GapMilliSec; }
+	LastFrameTick = NowTick;
 
 	// The limits are in degrees Celsius; the temperatures here are in the selected temperature unit (a difference needs the scale factor only)
 	double Scale = (double)TemperatureUnitScaleFactor;
@@ -1931,6 +1944,10 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 	// Does the frame still show the scene (not a flat image)? Not checked when the scene was flat before the calibration
 	bool SpreadIsNormal = (ReferenceSpread < _CalibrationFreezeSpreadCheckMinC * Scale) || ((Maximum - Minimum) >= ReferenceSpread * _CalibrationFreezeMinSpreadRatio);
 
+	FramesChecked++;
+	if (HavePreviousFrame == true && FrameIsStable == false) { FramesNotStable++; }
+	if (SpreadIsNormal == false) { FramesFlat++; }
+
 	PreviousMax = Maximum;
 	PreviousMin = Minimum;
 	PreviousCenter = Center;
@@ -1940,15 +1957,21 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 	if (FrameIsStable == true && SpreadIsNormal == true) { StableFrames++; }
 	else { StableFrames = 0; }
 
-	// End the hold: the frames look normal again (not before the shortest hold time), or the longest hold time has passed
-	bool FramesLookNormal = (ElapsedMilliSec >= _CalibrationFreezeSettleTimeMs && StableFrames >= _CalibrationFreezeStableFrames);
+	// End the hold: the frames look normal again (not before the shortest hold time), or the longest hold time has passed.
+	// After the longest hold time the values are already released by RMH_IsCalibrationFreezeActive, so a check that only gets there later (slow video
+	// processing) is reported as the time limit, even when the frames look normal by then.
 	bool TimedOut = (ElapsedMilliSec >= _CalibrationFreezeMaxSettleTimeMs);
+	bool FramesLookNormal = (TimedOut == false && ElapsedMilliSec >= _CalibrationFreezeSettleTimeMs && StableFrames >= _CalibrationFreezeStableFrames);
 
 	if (FramesLookNormal == true || TimedOut == true) {
 
 		CalibrationReportHoldMs = ElapsedMilliSec;
 		CalibrationReportStableFrames = (int)StableFrames;
-		CalibrationReportTimedOutFlag = (FramesLookNormal == false);
+		CalibrationReportTimedOutFlag = TimedOut;
+		CalibrationReportFramesChecked = FramesChecked;
+		CalibrationReportFramesNotStable = FramesNotStable;
+		CalibrationReportFramesFlat = FramesFlat;
+		CalibrationReportLongestGapMs = LongestGapMs;
 		CalibrationReportPendingFlag = true;
 
 		CalibrationSettlingFlag = false;
@@ -1968,14 +1991,18 @@ void RMH_ThermalViewer_ReportCalibrationHold() {
 
 	int HoldMilliSec = CalibrationReportHoldMs;
 
+	// What the check saw while it waited (explains a long hold): frames checked, frames that jumped, frames that looked flat, and the longest time without a checked frame
+	std::string Details = std::to_string(CalibrationReportFramesChecked) + " Frames Checked, " + std::to_string(CalibrationReportFramesNotStable) + " Not Stable, " +
+		std::to_string(CalibrationReportFramesFlat) + " Flat, Longest Gap Between Frames " + std::to_string(CalibrationReportLongestGapMs) + " ms";
+
 	if (CalibrationReportTimedOutFlag == true) {
 
-		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Calibration Hold Released After The Time Limit (" + std::to_string(HoldMilliSec) + " ms After The Calibration) - The Camera Frames Did Not Look Normal Before.", _StatusMessageType_Warning);
+		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Calibration Hold Reached The Time Limit (Values Released " + std::to_string(_CalibrationFreezeMaxSettleTimeMs) + " ms After The Calibration, Checked At " + std::to_string(HoldMilliSec) + " ms): " + Details + ".", _StatusMessageType_Warning);
 
 	}
 	else {
 
-		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Calibration Hold Released " + std::to_string(HoldMilliSec) + " ms After The Calibration (" + std::to_string(CalibrationReportStableFrames) + " Normal Frames In A Row).", _StatusMessageType_Normal);
+		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Calibration Hold Released " + std::to_string(HoldMilliSec) + " ms After The Calibration (" + std::to_string(CalibrationReportStableFrames) + " Normal Frames In A Row): " + Details + ".", _StatusMessageType_Normal);
 
 	}
 

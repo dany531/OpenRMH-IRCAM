@@ -223,6 +223,10 @@ volatile bool CalibrationReportPendingFlag = false;
 volatile int CalibrationReportHoldMs = 0;
 volatile int CalibrationReportStableFrames = 0;
 volatile bool CalibrationReportTimedOutFlag = false;
+volatile int CalibrationReportFramesChecked = 0;
+volatile int CalibrationReportFramesNotStable = 0;
+volatile int CalibrationReportFramesFlat = 0;
+volatile int CalibrationReportLongestGapMs = 0;
 
 bool RMH_IsCalibrationFreezeActive() {
 

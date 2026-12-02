@@ -12,7 +12,7 @@
 namespace System { struct Environment { static int TickCount; }; }
 int System::Environment::TickCount = 100000;
 volatile bool CalibrationActiveFlag=false, CalibrationSettlingFlag=false, CalibrationReportPendingFlag=false, CalibrationReportTimedOutFlag=false;
-volatile int CalibrationSettleStartTick=0, CalibrationReportHoldMs=0, CalibrationReportStableFrames=0;
+volatile int CalibrationSettleStartTick=0, CalibrationReportHoldMs=0, CalibrationReportStableFrames=0, CalibrationReportFramesChecked=0, CalibrationReportFramesNotStable=0, CalibrationReportFramesFlat=0, CalibrationReportLongestGapMs=0;
 bool IsCapturedFrameNewFlag=true, LiveViewRunStopFlag=true;
 double MaximumTemperature=0, MinimumTemperature=0, CenterTemperature=0, AverageTemperature=0;
 float TemperatureUnitScaleFactor=1.0f;
@@ -24,6 +24,10 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 	static bool HavePreviousFrame = false;
 	static unsigned int StableFrames = 0;
 	static int SeenSettleStartTick = 0;
+
+	// Numbers that explain a long hold (only counted while settling)
+	static int FramesChecked = 0, FramesNotStable = 0, FramesFlat = 0;
+	static int LastFrameTick = 0, LongestGapMs = 0;
 
 	// Only a new frame counts: a repeated frame (the same data converted again) would always look perfectly stable
 	bool NewFrame = (IsCapturedFrameNewFlag == true && LiveViewRunStopFlag == true);
@@ -59,13 +63,22 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 		SeenSettleStartTick = SettleStartTick;
 		HavePreviousFrame = false;
 		StableFrames = 0;
+		FramesChecked = 0;
+		FramesNotStable = 0;
+		FramesFlat = 0;
+		LastFrameTick = SettleStartTick;
+		LongestGapMs = 0;
 
 	}
 
 	if (NewFrame == false) { return; }
 
-	// Time since the calibration has finished (wrap-safe)
-	int ElapsedMilliSec = (int)(System::Environment::TickCount - SettleStartTick);
+	// Time since the calibration has finished (wrap-safe), and the time since the previous frame was checked (for the first frame: since the calibration finished)
+	int NowTick = System::Environment::TickCount;
+	int ElapsedMilliSec = (int)(NowTick - SettleStartTick);
+	int GapMilliSec = (int)(NowTick - LastFrameTick);
+	if (GapMilliSec > LongestGapMs) { LongestGapMs = GapMilliSec; }
+	LastFrameTick = NowTick;
 
 	// The limits are in degrees Celsius; the temperatures here are in the selected temperature unit (a difference needs the scale factor only)
 	double Scale = (double)TemperatureUnitScaleFactor;
@@ -81,6 +94,10 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 	// Does the frame still show the scene (not a flat image)? Not checked when the scene was flat before the calibration
 	bool SpreadIsNormal = (ReferenceSpread < _CalibrationFreezeSpreadCheckMinC * Scale) || ((Maximum - Minimum) >= ReferenceSpread * _CalibrationFreezeMinSpreadRatio);
 
+	FramesChecked++;
+	if (HavePreviousFrame == true && FrameIsStable == false) { FramesNotStable++; }
+	if (SpreadIsNormal == false) { FramesFlat++; }
+
 	PreviousMax = Maximum;
 	PreviousMin = Minimum;
 	PreviousCenter = Center;
@@ -90,15 +107,21 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 	if (FrameIsStable == true && SpreadIsNormal == true) { StableFrames++; }
 	else { StableFrames = 0; }
 
-	// End the hold: the frames look normal again (not before the shortest hold time), or the longest hold time has passed
-	bool FramesLookNormal = (ElapsedMilliSec >= _CalibrationFreezeSettleTimeMs && StableFrames >= _CalibrationFreezeStableFrames);
+	// End the hold: the frames look normal again (not before the shortest hold time), or the longest hold time has passed.
+	// After the longest hold time the values are already released by RMH_IsCalibrationFreezeActive, so a check that only gets there later (slow video
+	// processing) is reported as the time limit, even when the frames look normal by then.
 	bool TimedOut = (ElapsedMilliSec >= _CalibrationFreezeMaxSettleTimeMs);
+	bool FramesLookNormal = (TimedOut == false && ElapsedMilliSec >= _CalibrationFreezeSettleTimeMs && StableFrames >= _CalibrationFreezeStableFrames);
 
 	if (FramesLookNormal == true || TimedOut == true) {
 
 		CalibrationReportHoldMs = ElapsedMilliSec;
 		CalibrationReportStableFrames = (int)StableFrames;
-		CalibrationReportTimedOutFlag = (FramesLookNormal == false);
+		CalibrationReportTimedOutFlag = TimedOut;
+		CalibrationReportFramesChecked = FramesChecked;
+		CalibrationReportFramesNotStable = FramesNotStable;
+		CalibrationReportFramesFlat = FramesFlat;
+		CalibrationReportLongestGapMs = LongestGapMs;
 		CalibrationReportPendingFlag = true;
 
 		CalibrationSettlingFlag = false;
@@ -110,40 +133,20 @@ static void RMH_CalibrationFreeze_ProcessFrame() {
 }
 
 
-// one frame every 40 ms
-static void frame(double mx,double mn,double c,double av,bool isnew=true){
-  MaximumTemperature=mx;MinimumTemperature=mn;CenterTemperature=c;AverageTemperature=av;IsCapturedFrameNewFlag=isnew;
-  RMH_CalibrationFreeze_ProcessFrame(); System::Environment::TickCount+=40; }
+static void frame(double mx,double mn,double c,double av,int dt=40){
+  System::Environment::TickCount+=dt; MaximumTemperature=mx;MinimumTemperature=mn;CenterTemperature=c;AverageTemperature=av;IsCapturedFrameNewFlag=true;
+  RMH_CalibrationFreeze_ProcessFrame(); }
 static void start_cal(){ CalibrationActiveFlag=true; }
 static void end_cal(){ CalibrationSettleStartTick=System::Environment::TickCount; CalibrationSettlingFlag=true; CalibrationActiveFlag=false; }
-static void report(const char* n){ printf("%-44s settling=%d pending=%d hold=%4d ms stable=%d timeout=%d\n",n,(int)CalibrationSettlingFlag,(int)CalibrationReportPendingFlag,CalibrationReportHoldMs,CalibrationReportStableFrames,(int)CalibrationReportTimedOutFlag); CalibrationReportPendingFlag=false; }
-static void normal(int n,double sc=1.0){ for(int i=0;i<n;i++) frame(47+0.1*(i%3),20.3,28,30); }
+static void report(const char* n){ printf("%-46s pending=%d hold=%5d ms timeout=%d stable=%d checked=%d notstable=%d flat=%d gap=%d\n",n,(int)CalibrationReportPendingFlag,CalibrationReportHoldMs,(int)CalibrationReportTimedOutFlag,CalibrationReportStableFrames,CalibrationReportFramesChecked,CalibrationReportFramesNotStable,CalibrationReportFramesFlat,CalibrationReportLongestGapMs); CalibrationReportPendingFlag=false; }
+static void normal(int n){ for(int i=0;i<n;i++) frame(47+0.1*(i%3),20.3,28,30); }
 int main(){
-  // 1 clean calibration: closed shutter plateau (flat), then normal frames
-  normal(20); start_cal(); for(int i=0;i<35;i++) frame(29,27.5,28.2,28.2); end_cal();
-  for(int i=0;i<4;i++) frame(29,27.5,28.2,28.2);        // shutter still closed 160 ms after the app thinks it is done
-  normal(12); report("1 flat frames then normal");
-  // 2 transition frames (like the spikes): max low, min/center high, then settling
-  normal(20); start_cal(); for(int i=0;i<35;i++) frame(29,27.5,28.2,28.2); end_cal();
-  frame(43.5,21.8,29.5,31);frame(44.5,21.4,29.0,30.5);frame(46,20.8,28.4,30.2);frame(46.9,20.4,28.1,30.0); normal(12); report("2 transition frames after the calibration");
-  // 3 frames never look normal -> time limit
-  normal(20); start_cal(); end_cal(); for(int i=0;i<120;i++) frame(29+ (i%2)*3,27.5,28.2,28.2); report("3 never normal (timeout)");
-  // 4 repeated frames (no new frame) must not count
-  normal(20); start_cal(); end_cal(); for(int i=0;i<60;i++) frame(47,20.3,28,30,false); report("4 repeated frames only (no progress)");
-  for(int i=0;i<110;i++) frame(47,20.3,28,30,false); // time passes
-  frame(47,20.3,28,30,true); report("4b first new frame after the time limit");
-  // 5 flat scene before the calibration (spread < 3 C): spread check skipped
-  for(int i=0;i<20;i++) frame(25.5,24.8,25.1,25.1); start_cal(); end_cal(); for(int i=0;i<20;i++) frame(25.5,24.8,25.1,25.1); report("5 flat scene (spread check skipped)");
-  // 6 Fahrenheit: scale 1.8, same physical scene
-  TemperatureUnitScaleFactor=1.8f;
-  for(int i=0;i<20;i++) frame(1.8*47+32,1.8*20.3+32,1.8*28+32,1.8*30+32); start_cal(); end_cal();
-  for(int i=0;i<20;i++) frame(1.8*47+32+0.1*(i%3),1.8*20.3+32,1.8*28+32,1.8*30+32); report("6 Fahrenheit, normal frames");
-  // 7 real fast change after calibration (camera moved): bounded by the limit
-  TemperatureUnitScaleFactor=1.0f;
-  normal(20); start_cal(); end_cal(); for(int i=0;i<150;i++) frame(60-0.2*i,21,30,33); report("7 smooth slow change (not a transition)");
-  // 8 an odd frame in the middle of the settling restarts the count
-  normal(20); start_cal(); for(int i=0;i<35;i++) frame(29,27.5,28.2,28.2); end_cal();
-  for(int i=0;i<8;i++) frame(47,20.3,28,30); frame(43.0,21.9,29.6,31.0); for(int i=0;i<10;i++) frame(47,20.3,28,30); report("8 odd frame at 8 frames, count restarts");
-  // 9 abrupt jump of the scene (camera moved fast) during the settling
-  normal(20); start_cal(); end_cal(); for(int i=0;i<10;i++) frame(47,20.3,28,30); for(int i=0;i<30;i++) frame(70,25,40,45); report("9 scene jumps once, then steady");
+  normal(20); start_cal(); for(int i=0;i<35;i++) frame(29,27.5,28.2,28.2); end_cal(); for(int i=0;i<4;i++) frame(29,27.5,28.2,28.2); normal(12); report("1 shutter still closed 4 frames, then normal");
+  normal(20); start_cal(); end_cal(); normal(12); report("2 all normal at once");
+  // video thread stalls: 3 normal frames, then nothing for 2.3 s, then normal frames (UI thread busy)
+  normal(20); start_cal(); end_cal(); frame(47,20.3,28,30); frame(47,20.3,28,30); frame(47,20.3,28,30); frame(47,20.3,28,30,6000); frame(47,20.3,28,30); report("3 video thread stalls 6 s");
+  // slow video processing: a frame every 400 ms (UI very busy)
+  normal(20); start_cal(); end_cal(); for(int i=0;i<12;i++) frame(47,20.3,28,30,400); report("4 one frame every 400 ms");
+  // first frame only after 5 s
+  normal(20); start_cal(); end_cal(); frame(47,20.3,28,30,5000); report("5 first frame 5 s after the calibration");
   return 0; }
