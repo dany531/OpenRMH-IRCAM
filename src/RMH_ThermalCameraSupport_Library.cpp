@@ -1664,7 +1664,7 @@ void RMH_IRThermalCamera_ReadCameraConfigParameters(unsigned short* ThermalData,
 			IRCamera->AmbientTemperatureSetting = RMH_Conversion_uint16x2ToSinglePrecisionFloat(*(ThermalData + (IRCamera->MetaData2Index + 131 + MetaCal16BitSizeOffset)), *(ThermalData + (IRCamera->MetaData2Index + 132 + MetaCal16BitSizeOffset)));
 			IRCamera->HumiditySetting = RMH_Conversion_uint16x2ToSinglePrecisionFloat(*(ThermalData + (IRCamera->MetaData2Index + 133 + MetaCal16BitSizeOffset)), *(ThermalData + (IRCamera->MetaData2Index + 134 + MetaCal16BitSizeOffset)));
 			IRCamera->EmissivitySetting = RMH_Conversion_uint16x2ToSinglePrecisionFloat(*(ThermalData + (IRCamera->MetaData2Index + 135 + MetaCal16BitSizeOffset)), *(ThermalData + (IRCamera->MetaData2Index + 136 + MetaCal16BitSizeOffset)));
-			IRCamera->DistanceSetting = RMH_Conversion_uint16x2ToSinglePrecisionFloat(*(ThermalData + (IRCamera->MetaData2Index + 137 + MetaCal16BitSizeOffset)), *(ThermalData + (IRCamera->MetaData2Index + 138 + MetaCal16BitSizeOffset))) + 1.0;
+			IRCamera->DistanceSetting = RMH_Conversion_uint16x2ToSinglePrecisionFloat(*(ThermalData + (IRCamera->MetaData2Index + 137 + MetaCal16BitSizeOffset)), *(ThermalData + (IRCamera->MetaData2Index + 138 + MetaCal16BitSizeOffset)));
 
 		break;
 
