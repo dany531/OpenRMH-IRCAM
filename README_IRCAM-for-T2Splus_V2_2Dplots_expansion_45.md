@@ -943,6 +943,27 @@ In the file they are the lines `view.count=10` (11 when the histogram exists), `
 
 ---
 
+### 1.55 The information area keeps its history, and every message is also saved in a text file (new, in this branch)
+
+**What was wrong.** The information area (the text box with the status messages) was cleared completely every 35 lines. One shutter calibration writes about 6 lines, so
+after about 5 calibrations everything was gone, and nothing was saved anywhere.
+
+**What it does now.**
+- The information area **keeps all messages** of the program run. Only when it holds more than about 5000 lines (400 000 characters) the oldest 1000 lines are removed; it
+  is never cleared as a whole (except when you connect to a camera or enter the recording analysis mode: that still starts with an empty box).
+- Every message is also written, with a time stamp (`[10:45:12.345] ...`), to a **text file** for this program run: `InfoLog_ddMMMyyyy_HH-mm-ss.txt` (for example
+  `InfoLog_02Dec2026_10-32-40.txt`) in the folder **`IRCAMThermalViewer_InfoLogs` in your Windows Documents folder**. The file is opened and closed for every
+  message, so it is complete after a crash or when the program is closed. A new file is made every time the program starts; old files are not deleted.
+- When the last line of the box is visible, the box scrolls down to every new message, as before. When you have scrolled up to read older lines, it does not scroll down.
+- When the file cannot be written (no access, disk full) the program stops trying; the information area keeps working.
+
+**Technical notes.** `RMH_Winforms_Library.cpp`: `RMH_Winforms_RichTextBox_WriteLine` no longer counts 35 lines (the global `RichTextBoxNumberOfLines` is removed). It first
+calls the new `RMH_Winforms_InfoLog_AppendLine`, trims the oldest text with `Select` / `SelectedText` (clears the box if that fails), selects the end so the message color
+applies to the new text, and only calls `ScrollToCaret` when the last character is visible (`GetPositionFromCharIndex`). The limits are `_InfoAreaMaxCharacters` (400 000) and
+`_InfoAreaTrimCharacters` (80 000) at the top of that file. `GlobalObjectsAndVariables.h`: `GlobalVariables::InfoLogFilePath` and `InfoLogFailedFlag`.
+
+---
+
 ## 2. How to use it
 
 1. Plug in the camera, then start IRCAM.
@@ -973,6 +994,7 @@ In the file they are the lines `view.count=10` (11 when the histogram exists), `
 | `MainGUI.h` (also, branch 26) | Crash recovery (1.34): the check and opening of a recovered file in `MainGUI_Shown`, before the automatic start-up |
 | `DataLogGUI.h` (also, branch 26) | Crash recovery (1.34): `OpenRecoveredSession`, `GetViewDelimiter` (delimiter of the viewed file), no duration notice for a recovered file |
 | `GlobalObjectsAndVariables.h` (also, branch 26) | `GlobalVariables::DataLoggingSessionLockStream` |
+| `RMH_Winforms_Library.cpp` / `GlobalObjectsAndVariables.h` (1.55) | Information area history and text file: `RMH_Winforms_RichTextBox_WriteLine`, `RMH_Winforms_InfoLog_AppendLine`, `GlobalVariables::InfoLogFilePath`, `InfoLogFailedFlag` |
 | `GlobalObjectsAndVariables.h/.cpp` | Live logging state (`DataLoggingColumnDataSetIndex`, `DataLoggingColumnEnabled`, `DataLoggingColumnSourceChangedFlag`, `DataLoggingStyleChangedFlag`, `GlobalVariables::DataLoggingColumnSourceNames`, `GlobalVariables::Plot2DDataSetLineWidthUpDowns`); flags for the Data Log window; `DataLoggingSessionFolderString` (folder of the current session file); calibration freeze (`CalibrationActiveFlag`, `CalibrationSettleUntilTick`, `RMH_IsCalibrationFreezeActive`) |
 | `RMH_SupportedIRCameras_Resources.h` | New setting `_CalibrationFreezeSettleTimeMs` |
 | `RMH_OpenGL_2DPlot.h` | OpenGL window created at the panel size and resized with it; right-click menu on the plot; locked Y-axis range |
@@ -1132,6 +1154,10 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 | Calibration freeze: no spikes / dips in the plot and in the data logging file during periodic (auto) calibration, Calibrate Camera button and drift-based calibration | Not tested yet |
 | Calibration freeze: no bump right after the shutter reopens; one information line per calibration says how long the hold was and whether the time limit was reached (long log, 1 - 2 hours) | Not tested yet |
 | Auto Calibration Period [Sec]: change it while the periodic calibration runs (for example 180 to 60): the information area shows the change and the next calibration comes after the new period; change it while the periodic calibration is switched off: nothing is shown, the new period is used when it is enabled | Not tested yet |
+| Information area (1.55): after more than 35 messages nothing is cleared; the first lines of the program run are still there (scroll up with the mouse wheel); connecting to a camera still starts with an empty box | Not tested yet |
+| Information area (1.55): scroll up in the box while a calibration message arrives: the view stays; scroll back to the bottom: it follows the new messages again | Not tested yet |
+| Information area (1.55): the file `InfoLog_...txt` in `Documents\IRCAMThermalViewer_InfoLogs` exists after the first message, has a time stamp on every line and contains the messages that were cleared from the box when you connected | Not tested yet |
+| Information area (1.55): the colors of the messages (white, green, yellow, red) are still correct, also right after connecting a camera | Not tested yet |
 | Calibration freeze: build compiles (MSVC, /clr) | Not tested yet |
 | Data Log graph: frame on all four sides of the plot area (also while zoomed and in the exported image); layout of the graph unchanged | Not tested yet |
 | Export Graph Image: line with the first and last value of the time and temperature axis in the strip (automatic range, zoomed, locked X / Y range, number of ticks) | Not tested yet |
@@ -1288,6 +1314,7 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 - The distance for this camera type used to show 2 m instead of 1 m (an extra `+ 1.0` in the read routine); this is removed, not compared with a reference yet.
 - Recordings made with the old code lost the detector value. `tests/tools/ircam_raw.py` still has the old logic for this camera.
 - If the start-up sequence misbehaves, set `_AutoStart_Enabled` to 0 and rebuild.
+- The information area history file (1.55) is not deleted by the program: one small text file is made for every program run in `Documents\IRCAMThermalViewer_InfoLogs`. The time stamp is the PC clock time of the message.
 - The exported Data Log graph shows the Auto Calibration period that is set in the thermal camera page when the graph is exported, not the periods that were used earlier in the session.
 - The calibration freeze (1.19) holds a repeated last value; it is not an interpolation and the CSV has no column that marks the frozen samples.
 - The calibration freeze only protects the plot and the data logging file. Temperature alarms, trigger events, the live view readouts and the statistics window still use the live values. A single bad frame after the hold has ended, and a shutter movement that the camera starts by itself, are not caught.
