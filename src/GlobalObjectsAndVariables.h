@@ -190,9 +190,16 @@ extern unsigned int RecordingFrameRateTimeOutCounter;
 
 // Data logging objects and variables
 extern bool DataLoggingIsRunningFlag;
-// Thermal camera calibration freeze - true while a shutter calibration runs, the settle deadline (Environment::TickCount) extends it after the shutter reopens
+// Thermal camera calibration freeze - true while a shutter calibration runs, and afterwards (settling) until the camera frames look normal again
+// (decided per frame by the video thread) or until _CalibrationFreezeMaxSettleTimeMs has passed
 extern volatile bool CalibrationActiveFlag;
-extern volatile int CalibrationSettleUntilTick;
+extern volatile bool CalibrationSettlingFlag;
+extern volatile int CalibrationSettleStartTick;
+// Result of the last hold, written by the video thread and shown in the information area by the user interface thread
+extern volatile bool CalibrationReportPendingFlag;
+extern volatile int CalibrationReportHoldMs;
+extern volatile int CalibrationReportStableFrames;
+extern volatile bool CalibrationReportTimedOutFlag;
 bool RMH_IsCalibrationFreezeActive();
 extern unsigned char DataLoggingNumberOfActiveSets;
 extern unsigned long DataLoggingIntervalMilliSec;

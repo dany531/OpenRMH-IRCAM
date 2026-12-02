@@ -2467,8 +2467,10 @@ void RMH_IRThermalCamera_CalibrateThermalCamera() {
 	// Store the last calibration sensor detector temperature
 	CurrentCalDetectorTemperature = IRCamera.temp_fpa;
 
-	// Keep the values frozen for a short settle time after the calibration (the first frames after the shutter reopens are still unreliable)
-	CalibrationSettleUntilTick = System::Environment::TickCount + _CalibrationFreezeSettleTimeMs;
+	// Keep the values frozen after the calibration until the camera frames look normal again (the first frames after the shutter reopens are still unreliable).
+	// The video thread decides when (RMH_CalibrationFreeze_ProcessFrame); the settling flag is set before the active flag is cleared so there is no gap.
+	CalibrationSettleStartTick = System::Environment::TickCount;
+	CalibrationSettlingFlag = true;
 	CalibrationActiveFlag = false;
 
 }

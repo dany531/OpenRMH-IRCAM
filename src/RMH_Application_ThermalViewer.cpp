@@ -1858,6 +1858,129 @@ static double RMH_FreezeValueDuringCalibration(double* Source, double* LastGood)
 
 }
 
+// Called by the video thread for every processed frame, right after the maximum, minimum, center and average temperatures were read.
+// It decides when the hold of the values after a shutter calibration ends: not after a fixed time, but when the camera frames look normal again.
+// While no calibration runs it only remembers how wide the temperature range of a normal frame is. After a calibration (settling) a frame counts as
+// normal when its maximum, minimum, center and average temperature are close to those of the previous new frame (not in the middle of the shutter
+// moving) and, when the scene before the calibration was not flat, its spread (maximum - minimum) is still most of what it was (a closed shutter gives a
+// flat image). The hold ends when _CalibrationFreezeStableFrames new frames in a row are normal, but never before _CalibrationFreezeSettleTimeMs and
+// never after _CalibrationFreezeMaxSettleTimeMs. The result is only stored here (the information area belongs to the user interface thread, see
+// RMH_ThermalViewer_ReportCalibrationHold).
+static void RMH_CalibrationFreeze_ProcessFrame() {
+
+	// State of the check - only used by the video thread
+	static double ReferenceSpread = 0.0;
+	static double PreviousMax = 0.0, PreviousMin = 0.0, PreviousCenter = 0.0, PreviousAverage = 0.0;
+	static bool HavePreviousFrame = false;
+	static unsigned int StableFrames = 0;
+	static int SeenSettleStartTick = 0;
+
+	// Only a new frame counts: a repeated frame (the same data converted again) would always look perfectly stable
+	bool NewFrame = (IsCapturedFrameNewFlag == true && LiveViewRunStopFlag == true);
+
+	double Maximum = MaximumTemperature;
+	double Minimum = MinimumTemperature;
+	double Center = CenterTemperature;
+	double Average = AverageTemperature;
+
+	// No calibration and no settling: remember what a normal frame looks like (the last one before a calibration is the reference)
+	if (CalibrationActiveFlag == false && CalibrationSettlingFlag == false) {
+
+		if (NewFrame == true) { ReferenceSpread = Maximum - Minimum; }
+		HavePreviousFrame = false;
+		StableFrames = 0;
+		return;
+
+	}
+
+	// The calibration is running - the shutter is closed or moving, nothing to judge yet
+	if (CalibrationActiveFlag == true) {
+
+		HavePreviousFrame = false;
+		StableFrames = 0;
+		return;
+
+	}
+
+	// Settling after a calibration. A new settle phase starts counting from zero
+	int SettleStartTick = CalibrationSettleStartTick;
+	if (SettleStartTick != SeenSettleStartTick) {
+
+		SeenSettleStartTick = SettleStartTick;
+		HavePreviousFrame = false;
+		StableFrames = 0;
+
+	}
+
+	if (NewFrame == false) { return; }
+
+	// Time since the calibration has finished (wrap-safe)
+	int ElapsedMilliSec = (int)(System::Environment::TickCount - SettleStartTick);
+
+	// The limits are in degrees Celsius; the temperatures here are in the selected temperature unit (a difference needs the scale factor only)
+	double Scale = (double)TemperatureUnitScaleFactor;
+	if (Scale <= 0.0) { Scale = 1.0; }
+
+	// Is this frame close to the previous new frame?
+	bool FrameIsStable = (HavePreviousFrame == true &&
+		fabs(Maximum - PreviousMax) <= _CalibrationFreezeToleranceMaxC * Scale &&
+		fabs(Minimum - PreviousMin) <= _CalibrationFreezeToleranceOtherC * Scale &&
+		fabs(Center - PreviousCenter) <= _CalibrationFreezeToleranceOtherC * Scale &&
+		fabs(Average - PreviousAverage) <= _CalibrationFreezeToleranceOtherC * Scale);
+
+	// Does the frame still show the scene (not a flat image)? Not checked when the scene was flat before the calibration
+	bool SpreadIsNormal = (ReferenceSpread < _CalibrationFreezeSpreadCheckMinC * Scale) || ((Maximum - Minimum) >= ReferenceSpread * _CalibrationFreezeMinSpreadRatio);
+
+	PreviousMax = Maximum;
+	PreviousMin = Minimum;
+	PreviousCenter = Center;
+	PreviousAverage = Average;
+	HavePreviousFrame = true;
+
+	if (FrameIsStable == true && SpreadIsNormal == true) { StableFrames++; }
+	else { StableFrames = 0; }
+
+	// End the hold: the frames look normal again (not before the shortest hold time), or the longest hold time has passed
+	bool FramesLookNormal = (ElapsedMilliSec >= _CalibrationFreezeSettleTimeMs && StableFrames >= _CalibrationFreezeStableFrames);
+	bool TimedOut = (ElapsedMilliSec >= _CalibrationFreezeMaxSettleTimeMs);
+
+	if (FramesLookNormal == true || TimedOut == true) {
+
+		CalibrationReportHoldMs = ElapsedMilliSec;
+		CalibrationReportStableFrames = (int)StableFrames;
+		CalibrationReportTimedOutFlag = (FramesLookNormal == false);
+		CalibrationReportPendingFlag = true;
+
+		CalibrationSettlingFlag = false;
+		HavePreviousFrame = false;
+		StableFrames = 0;
+
+	}
+
+}
+
+void RMH_ThermalViewer_ReportCalibrationHold() {
+
+	// Writes the result of the last calibration hold to the information area. Called by the user interface thread (the video thread only stores the result)
+	if (CalibrationReportPendingFlag == false) { return; }
+
+	CalibrationReportPendingFlag = false;
+
+	int HoldMilliSec = CalibrationReportHoldMs;
+
+	if (CalibrationReportTimedOutFlag == true) {
+
+		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Calibration Hold Released After The Time Limit (" + std::to_string(HoldMilliSec) + " ms After The Calibration) - The Camera Frames Did Not Look Normal Before.", _StatusMessageType_Warning);
+
+	}
+	else {
+
+		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Calibration Hold Released " + std::to_string(HoldMilliSec) + " ms After The Calibration (" + std::to_string(CalibrationReportStableFrames) + " Normal Frames In A Row).", _StatusMessageType_Normal);
+
+	}
+
+}
+
 void RMH_ThermalViewer_DataLoggingThreadProcess() {
 
 	// This routine is the associated data logging processor thread
@@ -4909,6 +5032,9 @@ void RMH_ThermalViewer_ImageProcessingSequence() {
 
 	// Read the maximum, minimum and center temperatures
 	RMH_ThermalViewer_ReadMaxMinCentTemperatures();
+
+	// Decide whether the hold of the values after a shutter calibration can end (the frames look normal again)
+	RMH_CalibrationFreeze_ProcessFrame();
 
 	// ---------------------------------- Generation Of The Gaussian Kernel Mask ----------------------------------- //
 

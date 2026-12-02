@@ -2274,6 +2274,9 @@ namespace IRCAMThermalViewer {
 
 			// This routine is a timer callback used to update GUI elements
 
+			// Show the result of the last shutter calibration hold in the information area (the video thread only stores it)
+			RMH_ThermalViewer_ReportCalibrationHold();
+
 			// Is processed data from the thread ready
 			if (ThreadDataReadyFlag == true) {
 

@@ -31,8 +31,16 @@
 #define _ThermalCameraShutter_OpenTimeMs                 850
 #define _ThermalCameraShutter_CALOpenTimeMs              1000
 
-// Time [ms] the plot / data logging values stay frozen after a shutter calibration has finished
-#define _CalibrationFreezeSettleTimeMs                   300
+// Shutter calibration hold: the plot / data logging values stay frozen from the start of a calibration until the camera frames look normal again.
+// The hold is never shorter than _CalibrationFreezeSettleTimeMs after the calibration has finished, ends when _CalibrationFreezeStableFrames new frames in a row
+// are stable and have a normal spread, and is never longer than _CalibrationFreezeMaxSettleTimeMs (then it is released anyway).
+#define _CalibrationFreezeSettleTimeMs                   300     // [ms] shortest hold after the calibration has finished
+#define _CalibrationFreezeMaxSettleTimeMs                4000    // [ms] longest hold after the calibration has finished
+#define _CalibrationFreezeStableFrames                   5       // number of new frames in a row that must look normal
+#define _CalibrationFreezeToleranceMaxC                  1.0     // [deg C] largest change of the maximum temperature between two frames that still counts as stable
+#define _CalibrationFreezeToleranceOtherC                0.5     // [deg C] the same for the minimum, center and average temperature
+#define _CalibrationFreezeMinSpreadRatio                 0.8     // (maximum - minimum) must be at least this part of the value before the calibration (a closed shutter gives a flat image)
+#define _CalibrationFreezeSpreadCheckMinC                3.0     // [deg C] the spread check is skipped when the scene before the calibration was flatter than this
 #define _ThermalCameraPool1_RangeSwitchReadyTimeMs       500
 #define _ThermalCameraPool3_ReadyTimeMs                  4000
 #define _ThermalCameraPool3_RangeSwitchReadyTimeMs       5000

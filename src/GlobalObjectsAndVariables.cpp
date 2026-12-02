@@ -12,6 +12,7 @@
 
 // Included resources
 #include "GlobalObjectsAndVariables.h"
+#include "RMH_SupportedIRCameras_Resources.h"   // _CalibrationFreezeMaxSettleTimeMs
 #include "RMH_ThermalCameraSupport_Library.h"
 
 // Included resources
@@ -216,15 +217,23 @@ unsigned int RecordingFrameRateTimeOutCounter = 0;
 // Data logging objects and variables
 bool DataLoggingIsRunningFlag = false;
 volatile bool CalibrationActiveFlag = false;
-volatile int CalibrationSettleUntilTick = 0;
+volatile bool CalibrationSettlingFlag = false;
+volatile int CalibrationSettleStartTick = 0;
+volatile bool CalibrationReportPendingFlag = false;
+volatile int CalibrationReportHoldMs = 0;
+volatile int CalibrationReportStableFrames = 0;
+volatile bool CalibrationReportTimedOutFlag = false;
 
 bool RMH_IsCalibrationFreezeActive() {
 
-	// Returns true while a shutter calibration is running and during the settle time after it (measurements are held at their last good values)
+	// Returns true while a shutter calibration is running and while the camera frames after it do not look normal yet (measurements are held at their last good values)
 	if (CalibrationActiveFlag == true) { return true; }
 
-	// Wrap-safe tick comparison
-	return ((int)(System::Environment::TickCount - CalibrationSettleUntilTick) < 0);
+	// After the calibration the video thread ends the hold when the frames look normal. The time limit is checked here too, so the values are never held for longer
+	// than the maximum settle time, also when the video thread does not deliver new frames. Wrap-safe tick comparison.
+	if (CalibrationSettlingFlag == true) { return ((int)(System::Environment::TickCount - CalibrationSettleStartTick) < _CalibrationFreezeMaxSettleTimeMs); }
+
+	return false;
 
 }
 unsigned char DataLoggingNumberOfActiveSets = 0;

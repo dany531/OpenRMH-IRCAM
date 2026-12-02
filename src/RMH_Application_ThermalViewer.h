@@ -240,6 +240,7 @@ void RMH_ThermalViewer_TriggerLiveViewSingleFrameCapture();
 
 void RMH_ThermalViewer_FrameCrabberCallback();
 void RMH_ThermalViewer_ImageProcessingSequence();
+void RMH_ThermalViewer_ReportCalibrationHold();
 void RMH_ThermalViewer_SecondaryProcessingSequence();
 void RMH_ThermalViewer_ToggleEnhancedLiveViewResolution();
 void RMH_ThermalViewer_ToggleLiveViewImageSharpening();
