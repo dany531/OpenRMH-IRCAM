@@ -3066,7 +3066,7 @@ void RMH_ThermalViewer_ToggleCameraAutoShutterCalibrationTimer() {
 		GlobalVariables::GlobalAutoShutterCalButton->FlatAppearance->BorderColor = System::Drawing::Color::Lime;
 
 		// Configure the timer period
-		GlobalVariables::GlobalAutoCalTimer->Interval = ((unsigned int)GlobalVariables::GlobalAutoCalPeriodUpDown->Value) * 1000;
+		GlobalVariables::GlobalAutoCalTimer->Interval = RMH_ThermalViewer_AutoCalibrationPeriodMilliSec();
 
 		// Enable the auto calibration timer
 		GlobalVariables::GlobalAutoCalTimer->Enabled = true;
@@ -3087,6 +3087,46 @@ void RMH_ThermalViewer_ToggleCameraAutoShutterCalibrationTimer() {
 
 	// Update the button graphic
 	GlobalVariables::GlobalAutoShutterCalButton->Refresh();
+
+}
+
+int RMH_ThermalViewer_AutoCalibrationPeriodMilliSec() {
+
+	// Returns the "Auto Calibration Period [Sec]" setting in milliseconds (rounded, so a period like 60.5 s is not cut to 60 s)
+	double PeriodSec = System::Decimal::ToDouble(GlobalVariables::GlobalAutoCalPeriodUpDown->Value);
+
+	return (int)System::Math::Round(PeriodSec * 1000.0);
+
+}
+
+void RMH_ThermalViewer_ApplyAutoCalibrationPeriod() {
+
+	// This routine applies a changed "Auto Calibration Period [Sec]" to the running automatic shutter calibration timer.
+	// Before, the period was only read when the automatic shutter calibration was switched on, so changing it while it was running had no effect.
+
+	// Is the automatic shutter calibration not running - the new period is used when it is enabled
+	if (AutoShutterCalEnableFlag == false) { return; }
+
+	if (GlobalVariables::GlobalAutoCalTimer == nullptr || GlobalVariables::GlobalAutoCalPeriodUpDown == nullptr) { return; }
+
+	int PeriodMilliSec = RMH_ThermalViewer_AutoCalibrationPeriodMilliSec();
+
+	// Set the new period and restart the timer, so the next calibration comes one new period from now
+	GlobalVariables::GlobalAutoCalTimer->Enabled = false;
+	GlobalVariables::GlobalAutoCalTimer->Interval = PeriodMilliSec;
+	GlobalVariables::GlobalAutoCalTimer->Enabled = true;
+
+	// The period as text with at most one decimal (60 or 60.5)
+	int Tenths = (int)System::Math::Round(PeriodMilliSec / 100.0);
+	std::string PeriodText = std::to_string(Tenths / 10);
+	if (Tenths % 10 != 0) { PeriodText += "." + std::to_string(Tenths % 10); }
+
+	// Write GUI status message
+	if (GlobalVariables::GlobalGUIInfoTextArea != nullptr) {
+
+		RMH_Winforms_RichTextBox_WriteLine(GlobalVariables::GlobalGUIInfoTextArea, "Auto Calibration Period Changed To " + PeriodText + " s - The Next Automatic Calibration Is In " + PeriodText + " s.", _StatusMessageType_Normal);
+
+	}
 
 }
 

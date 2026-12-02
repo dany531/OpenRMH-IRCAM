@@ -6934,6 +6934,7 @@ namespace IRCAMThermalViewer {
 			this->AutoCalPeriodUpDown->TabIndex = 20;
 			this->AutoCalPeriodUpDown->TextAlign = System::Windows::Forms::HorizontalAlignment::Center;
 			this->AutoCalPeriodUpDown->Value = System::Decimal(gcnew cli::array< System::Int32 >(4) { 10, 0, 0, 0 });
+			this->AutoCalPeriodUpDown->ValueChanged += gcnew System::EventHandler(this, &ThermalCameraGUI::AutoCalPeriodUpDown_ValueChanged);
 			// 
 			// label3
 			// 
@@ -8202,6 +8203,14 @@ namespace IRCAMThermalViewer {
 			
 			// Toggle the temperature-drift-based calibration feature timer
 			RMH_ThermalViewer_ToggleCameraDriftBasedCalibrationTimer();
+
+		}
+
+		// Auto calibration period changed callback routine ->
+		private: System::Void AutoCalPeriodUpDown_ValueChanged(System::Object^ sender, System::EventArgs^ e) {
+
+			// Apply the new period to the running automatic shutter calibration timer
+			RMH_ThermalViewer_ApplyAutoCalibrationPeriod();
 
 		}
 

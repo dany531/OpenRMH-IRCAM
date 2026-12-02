@@ -133,6 +133,8 @@ void RMH_ThermalViewer_LoadEmissivisyTableValueToThermalCamera(System::Windows::
 // --------------------- Camera Auto Calibration Handling Routines ---------------------- //
 
 void RMH_ThermalViewer_ToggleCameraAutoShutterCalibrationTimer();
+int RMH_ThermalViewer_AutoCalibrationPeriodMilliSec();
+void RMH_ThermalViewer_ApplyAutoCalibrationPeriod();
 
 // Automatic start-up sequence routines
 bool RMH_ThermalViewer_AutoStartSelectAndConnectCamera();
