@@ -265,8 +265,12 @@ frames got through as spikes in long logs). Now the video thread looks at every 
 minimum, center and average temperature are close to those of the previous new frame (the shutter is not moving any more) and, when the scene before the
 calibration was not flat, its spread (maximum - minimum) is still at least 80 % of what it was (a closed shutter gives a flat image). The hold ends when 5 new
 frames in a row are normal, but not before 300 ms and not later than 4 s after the calibration. The information area shows one line per calibration, for
-example *Calibration Hold Released 360 ms After The Calibration (5 Normal Frames In A Row).* If the time limit was reached it says so (warning): then the
-frames did not look normal in time (for example the camera was moved, or the shutter was slow). The limits are in section 4.
+example *Calibration Hold Released 360 ms After The Calibration (5 Normal Frames In A Row): 8 Frames Checked, 0 Not Stable, 0 Flat, Longest Gap Between Frames 40 ms.*
+The numbers explain a long hold: *Not Stable* = frames that jumped compared with the previous one, *Flat* = frames that looked like a closed shutter, *Longest Gap* =
+the longest time without a checked frame (a large value means that the video processing was slow, for example because the user interface was busy; frames are
+only processed as fast as the user interface takes them, so a busy user interface makes the hold longer even when every frame is normal). The values themselves
+are never held for longer than the time limit. If the time limit was reached it says so (warning): then the frames did not look normal in time (for example the
+camera was moved, the shutter was slow, or the video processing was stalled). The limits are in section 4.
 
 ### 1.20 Frame around the Data Log graph (new)
 
