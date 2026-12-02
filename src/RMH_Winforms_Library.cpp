@@ -23,7 +23,10 @@
 // Global variables and objects
 double MaxExecutionTime = 0.0;
 double MinExecutionTime = 1000.0;
-unsigned int RichTextBoxNumberOfLines = 0;
+
+// Information area (status message text box) history
+#define _InfoAreaMaxCharacters      400000      // about 5000 lines: above this the oldest lines are removed
+#define _InfoAreaTrimCharacters     80000       // about 1000 lines are removed at a time (never everything)
 
 // Global namespaces
 using namespace System;
@@ -383,6 +386,49 @@ bool RMH_Winforms_NumericUpDown_ChangeNumber(System::Windows::Forms::NumericUpDo
 
 // ------------------------ WinForms RichTextBox Handling Routines ------------------------ //
 
+static void RMH_Winforms_InfoLog_AppendLine(std::string Text) {
+
+	// This routine adds a message with a time stamp to the text file of this program run, so no message is lost when the information area
+	// removes its oldest lines or the program is closed. The file is in the folder IRCAMThermalViewer_InfoLogs in the Windows Documents folder
+	// (InfoLog_ddMMMyyyy_HH-mm-ss.txt) and is made by the first message. The file is opened and closed for every message, so it is complete after a crash.
+
+	if (GlobalVariables::InfoLogFailedFlag == true) { return; }
+
+	try {
+
+		// The first message of the program run: make the folder and the file
+		if (GlobalVariables::InfoLogFilePath == nullptr) {
+
+			System::String^ Folder = System::IO::Path::Combine(System::Environment::GetFolderPath(System::Environment::SpecialFolder::MyDocuments), "IRCAMThermalViewer_InfoLogs");
+
+			System::IO::Directory::CreateDirectory(Folder);
+
+			// The invariant culture gives the same English month abbreviation (Nov) on every PC
+			System::String^ FileName = "InfoLog_" + System::DateTime::Now.ToString("ddMMMyyyy_HH-mm-ss", System::Globalization::CultureInfo::InvariantCulture) + ".txt";
+
+			System::String^ FilePath = System::IO::Path::Combine(Folder, FileName);
+
+			System::IO::File::AppendAllText(FilePath, "IRCAM Thermal Viewer - Information Area Messages Of This Program Run (Started " +
+				System::DateTime::Now.ToString("yyyy-MM-dd HH:mm:ss", System::Globalization::CultureInfo::InvariantCulture) + ")\r\n", System::Text::Encoding::UTF8);
+
+			GlobalVariables::InfoLogFilePath = FilePath;
+
+		}
+
+		System::String^ Line = "[" + System::DateTime::Now.ToString("HH:mm:ss.fff", System::Globalization::CultureInfo::InvariantCulture) + "] " + RMH_Conversion_StdStringToSystemString(Text) + "\r\n";
+
+		System::IO::File::AppendAllText(GlobalVariables::InfoLogFilePath, Line, System::Text::Encoding::UTF8);
+
+	}
+	catch (System::Exception^) {
+
+		// The file cannot be written (no access, disk full, ...): stop trying - the information area itself keeps working
+		GlobalVariables::InfoLogFailedFlag = true;
+
+	}
+
+}
+
 void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ RichTextBox, std::string Text, unsigned int MessageType) {
 
 	// This routine writes a given string to a text box (RichTextBox) 
@@ -398,6 +444,36 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 	 * 
 	 */
 
+	// Keep the message in the history text file (also when the text box below is cleared or trimmed)
+	RMH_Winforms_InfoLog_AppendLine(Text);
+
+	// The text box keeps all messages (before, it was cleared completely after 35 lines). When it holds more than about 5000 lines the oldest
+	// 1000 lines are removed, never everything. This is done first, because it moves the selection (and with it the color of the new text)
+	try {
+
+		if (RichTextBox->TextLength > _InfoAreaMaxCharacters) {
+
+			System::String^ AllText = RichTextBox->Text;
+
+			// Cut after the end of a line
+			int CutIndex = AllText->IndexOf(L'\n', _InfoAreaTrimCharacters);
+			if (CutIndex < 0) { CutIndex = _InfoAreaTrimCharacters; }
+
+			RichTextBox->Select(0, CutIndex + 1);
+			RichTextBox->SelectedText = "";
+
+		}
+
+		// The new text is added at the end
+		RichTextBox->Select(RichTextBox->TextLength, 0);
+
+	}
+	catch (System::Exception^) {
+
+		// Could not remove the oldest lines: clear the text box instead, so it can never grow without limit
+		RichTextBox->Clear();
+
+	}
 
 	// Change the text color depending on the message type
 	switch (MessageType) {
@@ -436,25 +512,14 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 
 	}
 
-	// Check whether the text box is full of text
-	if (String::IsNullOrEmpty(RichTextBox->Text)) {
-		
-		// Reset the text box line count variable
-		RichTextBoxNumberOfLines = 0; 
+	// Does the view follow the newest line? Yes when the last line is visible. When the user has scrolled up to read older lines, the view is not scrolled down
+	bool FollowNewestLine = true;
 
-	}
+	if (RichTextBox->TextLength > 0) {
 
-	// Increment the shown lines count variable
-	RichTextBoxNumberOfLines = RichTextBoxNumberOfLines + 1;
+		System::Drawing::Point LastCharPosition = RichTextBox->GetPositionFromCharIndex(RichTextBox->TextLength - 1);
 
-	// If the number of shown lines has reached a maximum
-	if (RichTextBoxNumberOfLines >= 35) {
-
-		// Reset the text box line count variable
-		RichTextBoxNumberOfLines = 0;
-
-		// Clear the text box
-		RichTextBox->Clear();
+		FollowNewestLine = (LastCharPosition.Y <= RichTextBox->ClientSize.Height);
 
 	}
 
@@ -463,8 +528,8 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 	// Line feed - new line
 	RichTextBox->AppendText("\n");
 
-	// Scroll down to the bottom of the text box
-	RichTextBox->ScrollToCaret();
+	// Scroll down to the bottom of the text box (not when the user has scrolled up to read older lines)
+	if (FollowNewestLine == true) { RichTextBox->ScrollToCaret(); }
 
 	// Update the text box 
 	RichTextBox->Update();
