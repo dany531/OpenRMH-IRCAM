@@ -36,7 +36,9 @@ After the main window opens, the program does the following without any clicks:
 2. Selects **InfiRay T2S+ V2** in the camera list and connects (like the Connect button, without the TOPDON information dialog).
 3. About 4 seconds later, **switches to the stream window** (like the Live View menu button).
 4. About 1.5 seconds later, presses the stream window's **Calibrate Camera button (hotkey Q)**.
-5. Sets **Auto Calibration Period [Sec] to 180** and enables **periodic shutter calibration**.
+5. Sets **Auto Calibration Period [Sec] to 180** and enables **periodic shutter calibration**. If you change the period later while the periodic calibration is running,
+   the new period is used at once and the countdown to the next calibration starts again (the information area shows *Auto Calibration Period Changed To ... s*).
+   Before this change the new period was only used after switching the periodic calibration off and on again.
 6. Closes the wait window and shows a **READY TO USE** window. Click OK and start measuring.
 
 If the camera is **not found**, a **"Camera Not Connected"** window explains what to do: close the application, connect the camera
@@ -1129,6 +1131,7 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 | Warning window for more than 100000 samples: Start starts, Cancel does not start; no window for alarm / trigger starts | Not tested yet |
 | Calibration freeze: no spikes / dips in the plot and in the data logging file during periodic (auto) calibration, Calibrate Camera button and drift-based calibration | Not tested yet |
 | Calibration freeze: no bump right after the shutter reopens; one information line per calibration says how long the hold was and whether the time limit was reached (long log, 1 - 2 hours) | Not tested yet |
+| Auto Calibration Period [Sec]: change it while the periodic calibration runs (for example 180 to 60): the information area shows the change and the next calibration comes after the new period; change it while the periodic calibration is switched off: nothing is shown, the new period is used when it is enabled | Not tested yet |
 | Calibration freeze: build compiles (MSVC, /clr) | Not tested yet |
 | Data Log graph: frame on all four sides of the plot area (also while zoomed and in the exported image); layout of the graph unchanged | Not tested yet |
 | Export Graph Image: line with the first and last value of the time and temperature axis in the strip (automatic range, zoomed, locked X / Y range, number of ticks) | Not tested yet |
@@ -1285,6 +1288,7 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 - The distance for this camera type used to show 2 m instead of 1 m (an extra `+ 1.0` in the read routine); this is removed, not compared with a reference yet.
 - Recordings made with the old code lost the detector value. `tests/tools/ircam_raw.py` still has the old logic for this camera.
 - If the start-up sequence misbehaves, set `_AutoStart_Enabled` to 0 and rebuild.
+- The exported Data Log graph shows the Auto Calibration period that is set in the thermal camera page when the graph is exported, not the periods that were used earlier in the session.
 - The calibration freeze (1.19) holds a repeated last value; it is not an interpolation and the CSV has no column that marks the frozen samples.
 - The calibration freeze only protects the plot and the data logging file. Temperature alarms, trigger events, the live view readouts and the statistics window still use the live values. A single bad frame after the hold has ended, and a shutter movement that the camera starts by itself, are not caught.
 - The frame check (1.19) cannot tell a flat scene apart from a closed shutter (the spread check is skipped for a scene flatter than 3 deg C), and a camera that is moved during a calibration makes the hold last until the time limit.
