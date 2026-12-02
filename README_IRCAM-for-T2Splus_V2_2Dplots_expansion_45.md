@@ -1264,7 +1264,7 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 - The manufacturer's software also applies a per-pixel gain map read from the camera. It is not copied, so a small scale
   difference at higher temperatures is possible.
 - "Camera core" shows the same value as "Camera shutter" (the V2 has no separate core sensor).
-- The distance for this camera type may show 2 m instead of 1 m; the effect is small (about 0.4 °C at 60 °C).
+- The distance for this camera type used to show 2 m instead of 1 m (an extra `+ 1.0` in the read routine); this is removed, not compared with a reference yet.
 - Recordings made with the old code lost the detector value. `tests/tools/ircam_raw.py` still has the old logic for this camera.
 - If the start-up sequence misbehaves, set `_AutoStart_Enabled` to 0 and rebuild.
 - The calibration freeze (1.19) holds a repeated last value; it is not an interpolation and the CSV has no column that marks the frozen samples.
