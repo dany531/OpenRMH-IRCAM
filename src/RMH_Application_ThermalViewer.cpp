@@ -2019,29 +2019,50 @@ void RMH_ThermalViewer_DataLoggingThreadProcess() {
 	double DataLoggingLastGoodValues[_2DPlotMaxNumberOfDataSets];
 	for (unsigned int i = 0; i < _2DPlotMaxNumberOfDataSets; i++) { DataLoggingLastGoodValues[i] = std::numeric_limits<double>::quiet_NaN(); }
 
+	// Real clock of the session. All times of the data logging (the wait for the next sample, the time stamp of a sample and the end of the session) are
+	// measured with this stopwatch. Before, the time was the sum of the requested sleep times: Thread::Sleep(40) really takes about 47 ms (the Windows timer
+	// resolution is about 15.6 ms), so the samples came at about 24 Hz instead of 25 Hz, and the time stamps (and with them the time axis of the graph) were
+	// about 3.6 % shorter than the real time.
+	System::Diagnostics::Stopwatch^ SessionClock = System::Diagnostics::Stopwatch::StartNew();
+
+	// The ideal time [ms] of the previous sample: the next sample is due one interval after it. A wait that was a little too long (up to the timer resolution)
+	// does not move the next sample, so the average sample rate is exactly the set rate
+	double PreviousSampleDueMilliSec = 0.0;
+
 	// Execute the thread process loop if data logging is active 
 	while (DataLoggingIsRunningFlag == true) {
 
-		// The execution interval of the thread is the data logging interval (slept in short slices so a stop request is handled quickly)
-		// The interval is read again after every step, so a changed interval is used at once (the wait is over when the time slept reaches the new interval)
-		unsigned long SleptMilliSec = 0;
-		unsigned long TargetMilliSec = DataLoggingIntervalMilliSec;
-		while (SleptMilliSec < TargetMilliSec && DataLoggingIsRunningFlag == true) {
+		// Wait until the next sample is due (slept in short steps so a stop request is handled quickly).
+		// The interval is read again in every step, so a changed interval is used at once
+		double SampleDueMilliSec = PreviousSampleDueMilliSec + (double)DataLoggingIntervalMilliSec;
 
-			unsigned long Slice = TargetMilliSec - SleptMilliSec;
-			if (Slice > 50) { Slice = 50; }
-			System::Threading::Thread::Sleep(Slice);
-			SleptMilliSec = SleptMilliSec + Slice;
-			TargetMilliSec = DataLoggingIntervalMilliSec;
+		while (DataLoggingIsRunningFlag == true) {
+
+			SampleDueMilliSec = PreviousSampleDueMilliSec + (double)DataLoggingIntervalMilliSec;
+
+			double RemainingMilliSec = SampleDueMilliSec - SessionClock->Elapsed.TotalMilliseconds;
+
+			// The sample is due
+			if (RemainingMilliSec < 1.0) { break; }
+
+			int SleepMilliSec = (int)RemainingMilliSec;
+			if (SleepMilliSec > 50) { SleepMilliSec = 50; }
+
+			System::Threading::Thread::Sleep(SleepMilliSec);
 
 		}
 
 		// The session was stopped while waiting - no more samples are written
 		if (DataLoggingIsRunningFlag == false) { break; }
 
-		// Update the data logging duration counter variable
-		// (the time that was really waited - the same as the interval when the interval was not changed during the wait)
-		DataLoggingDurationTimerMilliSec = DataLoggingDurationTimerMilliSec + SleptMilliSec;
+		// Update the data logging duration counter variable: the real time since the start of the session at the moment of this sample (ms, rounded)
+		double SampleTimeMilliSec = SessionClock->Elapsed.TotalMilliseconds;
+		DataLoggingDurationTimerMilliSec = (unsigned long)(SampleTimeMilliSec + 0.5);
+
+		// The next sample is due one interval after the ideal time of this sample. When this sample came more than one interval late (the PC was busy, or the
+		// interval was made shorter during a long wait) the schedule starts again from now, so no burst of samples follows to catch up
+		PreviousSampleDueMilliSec = SampleDueMilliSec;
+		if (SampleTimeMilliSec - PreviousSampleDueMilliSec > (double)DataLoggingIntervalMilliSec) { PreviousSampleDueMilliSec = SampleTimeMilliSec; }
 
 		// Update the 2D plot data logging indicator string with timer
 		GlobalVariables::OpenGL2DPlot->RMH_OpenGL_SetDataLoggingLabelStateAndTimer(DataLoggingIsRunningFlag, DataLoggingDurationTimerMilliSec);
@@ -2084,7 +2105,8 @@ void RMH_ThermalViewer_DataLoggingThreadProcess() {
 		NumberOfSampels = NumberOfSampels + 1;
 
 		// If the data logging session has reached its set end
-		if (DataLoggingDurationTimerMilliSec >= DataLoggingSessionDurationMilliSec + SleptMilliSec) {
+		// (a sample is written when its ideal time is not later than the set duration, so a 1:06:00 session at 0.04 s has exactly 99000 samples)
+		if (SampleDueMilliSec > (double)DataLoggingSessionDurationMilliSec + 0.5) {
 
 			// Update the data logging is running flag
 			DataLoggingIsRunningFlag = false;

@@ -447,8 +447,27 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 	// Keep the message in the history text file (also when the text box below is cleared or trimmed)
 	RMH_Winforms_InfoLog_AppendLine(Text);
 
+	// The state of the view BEFORE this message changes anything (the selection moves and the text is added, and both can scroll the view):
+	//  - FollowNewestLine: is the newest line visible? Then the view follows the new message (as before). When the user has scrolled up to read older lines it does not.
+	//  - FirstVisibleChar: the character at the top-left of the view - the view is put back to it when the user is reading older lines.
+	bool FollowNewestLine = true;
+	int FirstVisibleChar = 0;
+	int RemovedCharacters = 0;
+
+	if (RichTextBox->TextLength > 0) {
+
+		// The line at the bottom edge of the view, and the last text line (the text ends with a line feed: the line after it is empty)
+		int BottomChar = RichTextBox->GetCharIndexFromPosition(System::Drawing::Point(0, RichTextBox->ClientSize.Height - 1));
+		int BottomLine = RichTextBox->GetLineFromCharIndex(BottomChar);
+		int LastTextLine = RichTextBox->GetLineFromCharIndex(RichTextBox->TextLength) - 1;
+
+		FollowNewestLine = (BottomLine >= LastTextLine);
+		FirstVisibleChar = RichTextBox->GetCharIndexFromPosition(System::Drawing::Point(0, 0));
+
+	}
+
 	// The text box keeps all messages (before, it was cleared completely after 35 lines). When it holds more than about 5000 lines the oldest
-	// 1000 lines are removed, never everything. This is done first, because it moves the selection (and with it the color of the new text)
+	// 1000 lines are removed, never everything. This is done before the color is set, because it moves the selection (and with it the color of the new text)
 	try {
 
 		if (RichTextBox->TextLength > _InfoAreaMaxCharacters) {
@@ -462,6 +481,8 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 			RichTextBox->Select(0, CutIndex + 1);
 			RichTextBox->SelectedText = "";
 
+			RemovedCharacters = CutIndex + 1;
+
 		}
 
 		// The new text is added at the end
@@ -472,6 +493,8 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 
 		// Could not remove the oldest lines: clear the text box instead, so it can never grow without limit
 		RichTextBox->Clear();
+
+		FollowNewestLine = true;
 
 	}
 
@@ -512,24 +535,28 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 
 	}
 
-	// Does the view follow the newest line? Yes when the last line is visible. When the user has scrolled up to read older lines, the view is not scrolled down
-	bool FollowNewestLine = true;
-
-	if (RichTextBox->TextLength > 0) {
-
-		System::Drawing::Point LastCharPosition = RichTextBox->GetPositionFromCharIndex(RichTextBox->TextLength - 1);
-
-		FollowNewestLine = (LastCharPosition.Y <= RichTextBox->ClientSize.Height);
-
-	}
-
 	// Write the given string to the text box
 	RichTextBox->AppendText(RMH_Conversion_StdStringToSystemString(Text));
 	// Line feed - new line
 	RichTextBox->AppendText("\n");
 
-	// Scroll down to the bottom of the text box (not when the user has scrolled up to read older lines)
-	if (FollowNewestLine == true) { RichTextBox->ScrollToCaret(); }
+	if (FollowNewestLine == true) {
+
+		// Scroll down to the bottom of the text box
+		RichTextBox->ScrollToCaret();
+
+	}
+	else {
+
+		// The user has scrolled up to read older lines: put the view back to the line that was at the top (the append, the selection change or the removal of the oldest lines
+		// may have scrolled it). When the oldest lines were removed, the position moves up by the number of removed characters
+		int RestoreChar = FirstVisibleChar - RemovedCharacters;
+		if (RestoreChar < 0) { RestoreChar = 0; }
+
+		RichTextBox->Select(RestoreChar, 0);
+		RichTextBox->ScrollToCaret();
+
+	}
 
 	// Update the text box 
 	RichTextBox->Update();
