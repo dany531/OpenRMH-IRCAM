@@ -356,8 +356,6 @@ ref struct GlobalVariables {
 	static System::IO::FileStream^ DataLoggingSessionLockStream = nullptr;   // Lock file of the running session (held open while it runs, so another instance of the program does not offer the temporary session file for crash recovery)
 	static System::String^ DataLoggingSavedCacheFilePath = nullptr;   // The graph cache file (data of a session answered No) that Save Log File saved to another file, nullptr when none
 	static System::String^ DataLoggingSavedCacheCopyPath = nullptr;   // The file that Save Log File saved it to
-	static System::String^ InfoLogFilePath = nullptr;   // Text file with every information area message of this program run (made by the first message), nullptr until then
-	static bool InfoLogFailedFlag = false;   // True when that file could not be written (no more attempts, the information area itself keeps working)
 	static System::Action<System::String^>^ DataLoggingGraphStateWriter = nullptr;   // Set by the main window to the Data Log window: writes the "#graph." lines (markers, cursors, zoom, title, notes, hidden lines) at the end of a log file. Called when a stopped data logging session is saved.
 	static System::Func<System::String^>^ DataLoggingGraphLogFileGetter = nullptr;   // Set by the main window to the Data Log window: the path of the log file that the graph shows (nullptr when the graph is empty). Used to ask before a new data logging session replaces it.
 	static System::Func<bool>^ DataLoggingGraphChangedGetter = nullptr;   // Set by the main window to the Data Log window: true when the markers, cursors, title or notes of the graph were changed since its log file was read or saved. Used before a new data logging session replaces the graph.

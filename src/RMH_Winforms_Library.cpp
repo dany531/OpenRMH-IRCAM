@@ -386,49 +386,6 @@ bool RMH_Winforms_NumericUpDown_ChangeNumber(System::Windows::Forms::NumericUpDo
 
 // ------------------------ WinForms RichTextBox Handling Routines ------------------------ //
 
-static void RMH_Winforms_InfoLog_AppendLine(std::string Text) {
-
-	// This routine adds a message with a time stamp to the text file of this program run, so no message is lost when the information area
-	// removes its oldest lines or the program is closed. The file is in the folder IRCAMThermalViewer_InfoLogs in the Windows Documents folder
-	// (InfoLog_ddMMMyyyy_HH-mm-ss.txt) and is made by the first message. The file is opened and closed for every message, so it is complete after a crash.
-
-	if (GlobalVariables::InfoLogFailedFlag == true) { return; }
-
-	try {
-
-		// The first message of the program run: make the folder and the file
-		if (GlobalVariables::InfoLogFilePath == nullptr) {
-
-			System::String^ Folder = System::IO::Path::Combine(System::Environment::GetFolderPath(System::Environment::SpecialFolder::MyDocuments), "IRCAMThermalViewer_InfoLogs");
-
-			System::IO::Directory::CreateDirectory(Folder);
-
-			// The invariant culture gives the same English month abbreviation (Nov) on every PC
-			System::String^ FileName = "InfoLog_" + System::DateTime::Now.ToString("ddMMMyyyy_HH-mm-ss", System::Globalization::CultureInfo::InvariantCulture) + ".txt";
-
-			System::String^ FilePath = System::IO::Path::Combine(Folder, FileName);
-
-			System::IO::File::AppendAllText(FilePath, "IRCAM Thermal Viewer - Information Area Messages Of This Program Run (Started " +
-				System::DateTime::Now.ToString("yyyy-MM-dd HH:mm:ss", System::Globalization::CultureInfo::InvariantCulture) + ")\r\n", System::Text::Encoding::UTF8);
-
-			GlobalVariables::InfoLogFilePath = FilePath;
-
-		}
-
-		System::String^ Line = "[" + System::DateTime::Now.ToString("HH:mm:ss.fff", System::Globalization::CultureInfo::InvariantCulture) + "] " + RMH_Conversion_StdStringToSystemString(Text) + "\r\n";
-
-		System::IO::File::AppendAllText(GlobalVariables::InfoLogFilePath, Line, System::Text::Encoding::UTF8);
-
-	}
-	catch (System::Exception^) {
-
-		// The file cannot be written (no access, disk full, ...): stop trying - the information area itself keeps working
-		GlobalVariables::InfoLogFailedFlag = true;
-
-	}
-
-}
-
 void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ RichTextBox, std::string Text, unsigned int MessageType) {
 
 	// This routine writes a given string to a text box (RichTextBox) 
@@ -443,9 +400,6 @@ void RMH_Winforms_RichTextBox_WriteLine(System::Windows::Forms::RichTextBox^ Ric
 	 *  #define _StatusMessageType_Error       4
 	 * 
 	 */
-
-	// Keep the message in the history text file (also when the text box below is cleared or trimmed)
-	RMH_Winforms_InfoLog_AppendLine(Text);
 
 	// The state of the view BEFORE this message changes anything (the selection moves and the text is added, and both can scroll the view):
 	//  - FollowNewestLine: is the newest line visible? Then the view follows the new message (as before). When the user has scrolled up to read older lines it does not.
