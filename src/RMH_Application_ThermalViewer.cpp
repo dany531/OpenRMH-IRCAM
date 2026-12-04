@@ -17,6 +17,7 @@
 #include "RMH_OpenGL_Winforms.h"
 #include "VideoPlayBackTools.h"
 #include "CrashRecoveryDialog.h"
+#include <windows.h>						// SetThreadExecutionState (keeps the PC awake while a data logging session runs)
 
 // Included resources
 #include "GlobalObjectsAndVariables.h"
@@ -2008,9 +2009,9 @@ void RMH_ThermalViewer_ReportCalibrationHold() {
 
 }
 
-void RMH_ThermalViewer_DataLoggingThreadProcess() {
+static void RMH_ThermalViewer_DataLoggingSampleLoop() {
 
-	// This routine is the associated data logging processor thread
+	// This routine is the sample loop of the data logging thread (called by RMH_ThermalViewer_DataLoggingThreadProcess)
 
 	// Read the temporary array data and sort the kernel array
 	unsigned long NumberOfSampels = 0;
@@ -2125,6 +2126,28 @@ void RMH_ThermalViewer_DataLoggingThreadProcess() {
 			RMH_Conversion_SystemStringToStdString(NumberOfSampels.ToString()),
 			RMH_Conversion_SystemStringToStdString(DataLoggingDurationTimerMilliSec.ToString()),
 			&DataLoggingSourceDataArray[0], ActiveSets, GlobalVariables::DataLoggingCSVDelimiterString);
+
+	}
+
+}
+
+void RMH_ThermalViewer_DataLoggingThreadProcess() {
+
+	// This routine is the associated data logging processor thread
+
+	// The PC is not allowed to go to sleep because of inactivity while the session runs (the display can still turn off, only the system sleep is held back).
+	// A sleep that the user starts (Start menu, laptop lid, power button) is not prevented. The setting belongs to the calling thread, and the thread of a
+	// BackgroundWorker is reused afterwards, so it is always released again when the session ends - also after a stop request or an error.
+	SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+
+	try {
+
+		RMH_ThermalViewer_DataLoggingSampleLoop();
+
+	}
+	finally {
+
+		SetThreadExecutionState(ES_CONTINUOUS);
 
 	}
 
