@@ -14,7 +14,7 @@ All of these are **not tested yet and not compiled yet** unless the table says o
 
 | Change | Where |
 |---|---|
-| The **PC is kept awake while a data logging session runs** (Windows `SetThreadExecutionState`): the automatic sleep because of inactivity no longer cuts the session. The display can still turn off. A sleep that you start yourself (Start menu, laptop lid, power button) is not prevented. | 1.58, section 7 (known limits), `RMH_Application_ThermalViewer.cpp` |
+| The **PC is kept awake while a data logging session runs** (Windows `SetThreadExecutionState`): the automatic sleep because of inactivity no longer cuts the session. The display can still turn off. A sleep that you start yourself (Start menu, laptop lid, power button) is not prevented. Compiled and tested 4 Dec 2026: works. | 1.58, section 7 (known limits), `RMH_Application_ThermalViewer.cpp` |
 
 ### Changes in branch 47 (on top of branch 46)
 
@@ -1248,9 +1248,9 @@ Fallbacks: Build #7 (commit `7b355e8`, branch `fix-t2s-v2-temperature`) and the 
 | Data log time (1.56): during a session change the interval from 2 s to 0.04 s and back: no burst of samples, the next sample comes at the new interval; calibrations with a 60 s period are 60 s apart on the time axis |
 | Information area (1.55): the file `InfoLog_...txt` in `Documents\IRCAMThermalViewer_InfoLogs` | Worked in branch 45 / 46 (tested 2 Dec and 3 Dec 2026); removed in branch 47 (1.57) |
 | Information area (1.57, branch 47): after starting the program and connecting a camera, no folder `IRCAMThermalViewer_InfoLogs` is made in Documents (delete the old one first); the information area works as before | Not tested yet |
-| PC stays awake (1.58): set *Put the computer to sleep* to 1 minute, start a data logging session longer than that, and leave the PC alone: the PC does not sleep, the log has no gap; after the session ends the PC goes to sleep after the set time again (the request was released). Check with `powercfg /requests` in a command prompt as administrator during the session (the program is listed under SYSTEM) and after it | Not tested yet |
-| PC stays awake (1.58): stop the session with Stop, and end one by its duration: in both cases `powercfg /requests` no longer lists the program, and the display still turns off by itself during a session | Not tested yet |
-| PC stays awake (1.58): build compiles (MSVC, /clr: `try` / `finally` around the sample loop, `SetThreadExecutionState`) | Not tested yet |
+| PC stays awake (1.58): set *Put the computer to sleep* to 1 minute, start a data logging session longer than that, and leave the PC alone: the PC does not sleep, the log has no gap; after the session ends the PC goes to sleep after the set time again (the request was released). Check with `powercfg /requests` in a command prompt as administrator during the session (the program is listed under SYSTEM) and after it | Tested 4 Dec 2026: works (reported as working fine on a desktop PC) |
+| PC stays awake (1.58): stop the session with Stop, and end one by its duration: in both cases `powercfg /requests` no longer lists the program, and the display still turns off by itself during a session | Not checked separately |
+| PC stays awake (1.58): build compiles (MSVC, /clr: `try` / `finally` around the sample loop, `SetThreadExecutionState`) | Compiled 4 Dec 2026: works |
 | Information area (1.55): the colors of the messages (white, green, yellow, red) are still correct, also right after connecting a camera | Not tested yet |
 | Calibration freeze: build compiles (MSVC, /clr) | Not tested yet |
 | Data Log graph: frame on all four sides of the plot area (also while zoomed and in the exported image); layout of the graph unchanged | Not tested yet |
